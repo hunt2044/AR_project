@@ -1,8 +1,6 @@
 # AR Globe
 
-AR Globe là ứng dụng học Địa lí trên Android. Khi bạn hướng camera vào ảnh đánh dấu (marker), ứng dụng hiển thị quả địa cầu 3D. Bạn có thể kéo để xoay, chụm hai ngón tay để thu phóng, tìm kiếm địa danh hoặc chạm vào bản đồ để xem thông tin.
-
-Ứng dụng có 6 lớp bản đồ về vị trí địa lí, mật độ dân số, tỉ lệ dân đô thị, đô thị lớn, Liên minh châu Âu và các khu vực châu Á.
+AR Globe là ứng dụng hỗ trợ dạy và học môn Địa lí. 
 
 ## Tải ứng dụng
 

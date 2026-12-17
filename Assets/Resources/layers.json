@@ -1,0 +1,170 @@
+{
+ "layers": [
+  {
+   "id": "L0",
+   "type": "region",
+   "title": "Vị trí địa lí"
+  },
+  {
+   "id": "L1",
+   "type": "bins",
+   "field": "density_2020",
+   "title": "Mật độ dân số 2020 (người/km²)",
+   "noDataColor": "#C9B6DE",
+   "bins": [
+    {
+     "min": 250.01,
+     "color": "#B2182B",
+     "label": "Trên 250"
+    },
+    {
+     "min": 100.01,
+     "color": "#F26B38",
+     "label": "Trên 100 đến 250"
+    },
+    {
+     "min": 25.0,
+     "color": "#FDBE5D",
+     "label": "25 - 100"
+    },
+    {
+     "min": 0.0,
+     "color": "#FFF3B0",
+     "label": "Dưới 25"
+    }
+   ]
+  },
+  {
+   "id": "L2",
+   "type": "bins",
+   "field": "urban_pct_2020",
+   "title": "Tỉ lệ dân đô thị 2020 (%)",
+   "noDataColor": "#C9B6DE",
+   "bins": [
+    {
+     "min": 90.0,
+     "color": "#0B6E4F",
+     "label": "Từ 90% trở lên"
+    },
+    {
+     "min": 80.0,
+     "color": "#34A27F",
+     "label": "80 đến dưới 90%"
+    },
+    {
+     "min": 70.0,
+     "color": "#69C2A0",
+     "label": "70 đến dưới 80%"
+    },
+    {
+     "min": 50.0,
+     "color": "#9FDCB7",
+     "label": "50 đến dưới 70%"
+    },
+    {
+     "min": 30.0,
+     "color": "#D3EDC4",
+     "label": "30 đến dưới 50%"
+    },
+    {
+     "min": 0.0,
+     "color": "#FFF6C5",
+     "label": "Dưới 30%"
+    }
+   ]
+  },
+  {
+   "id": "L4",
+   "type": "category",
+   "field": "eu_member",
+   "title": "Liên minh châu Âu (EU)",
+   "noDataColor": "#C9B6DE",
+   "cats": [
+    {
+     "value": "1",
+     "color": "#2A5CAA",
+     "label": "Thành viên EU"
+    },
+    {
+     "value": "0",
+     "color": "#E6DFCC",
+     "label": "Ngoài EU"
+    }
+   ]
+  },
+  {
+   "id": "L5",
+   "type": "category",
+   "field": "asia_region",
+   "title": "Các khu vực châu Á",
+   "noDataColor": "#C9B6DE",
+   "cats": [
+    {
+     "value": "Bắc Á",
+     "color": "#5B7DB1",
+     "label": "Bắc Á (Xi-bia, thuộc Nga)"
+    },
+    {
+     "value": "Trung Á",
+     "color": "#8E5EA2",
+     "label": "Trung Á"
+    },
+    {
+     "value": "Tây Á",
+     "color": "#29A0B1",
+     "label": "Tây Á"
+    },
+    {
+     "value": "Nam Á",
+     "color": "#76B041",
+     "label": "Nam Á"
+    },
+    {
+     "value": "Đông Á",
+     "color": "#E4572E",
+     "label": "Đông Á"
+    },
+    {
+     "value": "Đông Nam Á",
+     "color": "#F3A712",
+     "label": "Đông Nam Á"
+    }
+   ]
+  },
+  {
+   "id": "L3",
+   "type": "cities",
+   "title": "Đô thị lớn (triệu người)",
+   "levels": [
+    {
+     "level": 1,
+     "min": 20000000,
+     "color": "#E53935",
+     "radius": 0.02,
+     "label": "Từ 20 triệu"
+    },
+    {
+     "level": 2,
+     "min": 10000000,
+     "color": "#2E9E4F",
+     "radius": 0.015,
+     "label": "10 đến dưới 20 triệu"
+    },
+    {
+     "level": 3,
+     "min": 5000000,
+     "color": "#E84393",
+     "radius": 0.011,
+     "label": "5 đến dưới 10 triệu"
+    },
+    {
+     "level": 4,
+     "min": 0,
+     "color": "#2D9CDB",
+     "radius": 0.008,
+     "label": "Dưới 5 triệu"
+    }
+   ]
+  }
+ ]
+}

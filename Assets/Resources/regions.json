@@ -1,0 +1,74 @@
+{
+ "regions": [
+  {
+   "id": "Europe",
+   "name_vi": "Châu Âu",
+   "mapId": 1,
+   "color": "#5884C1",
+   "lat": 52,
+   "lon": 15,
+   "location_text": "Châu Âu là bộ phận phía tây của lục địa Á – Âu, ngăn cách với châu Á bởi dãy U-ran. Phần lớn lãnh thổ nằm giữa các vĩ tuyến 36°B và 71°B, chủ yếu thuộc đới ôn hoà của bán cầu Bắc. Châu Âu tiếp giáp với Bắc Băng Dương, Đại Tây Dương, Địa Trung Hải và Biển Đen.",
+   "location_ref": "SGK Bài 1 / mục 1 / tr. 96; Hình 1 / tr. 97"
+  },
+  {
+   "id": "Asia",
+   "name_vi": "Châu Á",
+   "mapId": 2,
+   "color": "#E58A47",
+   "lat": 33,
+   "lon": 90,
+   "location_text": "Châu Á là một bộ phận của lục địa Á – Âu, có dạng hình khối rõ rệt, kéo dài từ trên vòng cực Bắc xuống phía nam Xích đạo. Châu Á tiếp giáp với hai châu lục (châu Âu, châu Phi) và ba đại dương (Bắc Băng Dương, Thái Bình Dương, Ấn Độ Dương).",
+   "location_ref": "SGK Bài 5 / mục 1 / tr. 109; Hình 1 / tr. 110"
+  },
+  {
+   "id": "Africa",
+   "name_vi": "Châu Phi",
+   "mapId": 3,
+   "color": "#E6CA62",
+   "lat": 2,
+   "lon": 20,
+   "location_text": "Phần đất liền châu Phi kéo dài từ khoảng 37°B đến 35°N; Xích đạo chạy qua gần chính giữa, chia lục địa Phi thành hai phần khá cân xứng. Châu lục tiếp giáp với Địa Trung Hải, Biển Đỏ, châu Á, Ấn Độ Dương và Đại Tây Dương.",
+   "location_ref": "SGK Bài 9 / mục 1 / tr. 127; Hình 1 / tr. 128"
+  },
+  {
+   "id": "NorthAmerica",
+   "name_vi": "Bắc Mỹ",
+   "mapId": 4,
+   "color": "#479C7B",
+   "lat": 47,
+   "lon": -100,
+   "location_text": "Bắc Mỹ nằm ở bán cầu Tây và bán cầu Bắc, lãnh thổ trải dài từ vùng cực Bắc (khoảng 72°B) đến khoảng vĩ tuyến 25°B. Khu vực tiếp giáp với Bắc Băng Dương, Đại Tây Dương, Thái Bình Dương và nối với Nam Mỹ qua eo đất Trung Mỹ.",
+   "location_ref": "SGK Bài 13 / mục 1 / tr. 139–140; Bài 14 / mục 2 / tr. 142"
+  },
+  {
+   "id": "LatinAmerica",
+   "name_vi": "Trung và Nam Mỹ",
+   "mapId": 5,
+   "color": "#B86F9F",
+   "lat": -8,
+   "lon": -68,
+   "location_text": "Khu vực Trung và Nam Mỹ nằm hoàn toàn ở bán cầu Tây, gồm Trung Mỹ, các đảo trong vùng biển Ca-ri-bê và toàn bộ lục địa Nam Mỹ kéo dài tới khoảng 54°N. Khu vực tiếp giáp với Thái Bình Dương ở phía tây và Đại Tây Dương ở phía đông.",
+   "location_ref": "SGK Bài 13 / mục 1 / tr. 139–140; Bài 16 / tr. 149–150"
+  },
+  {
+   "id": "Oceania",
+   "name_vi": "Châu Đại Dương",
+   "mapId": 6,
+   "color": "#54ADB9",
+   "lat": -22,
+   "lon": 145,
+   "location_text": "Châu Đại Dương gồm hai bộ phận là lục địa Ô-xtrây-li-a và vùng đảo châu Đại Dương. Lục địa Ô-xtrây-li-a nằm ở phía tây nam Thái Bình Dương, thuộc bán cầu Nam; vùng đảo nằm trải rộng ở trung tâm Thái Bình Dương.",
+   "location_ref": "SGK Bài 18 / mục 1 / tr. 156–157"
+  },
+  {
+   "id": "Antarctica",
+   "name_vi": "Châu Nam Cực",
+   "mapId": 7,
+   "color": "#B6ADDF",
+   "lat": -85,
+   "lon": 0,
+   "location_text": "Châu Nam Cực gồm lục địa Nam Cực và các đảo ven lục địa, đại bộ phận diện tích nằm ở phía nam vòng cực Nam. Châu lục được bao bọc bởi đại dương (Nam Đại Dương) và nằm cách xa với các châu lục khác.",
+   "location_ref": "SGK Bài 19 / mục 2 / tr. 163"
+  }
+ ]
+}

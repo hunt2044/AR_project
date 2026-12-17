@@ -1,0 +1,310 @@
+{
+ "views": [
+  {
+   "id": "L0",
+   "label": "Vị trí địa lí",
+   "fill": "L0",
+   "objects": [],
+   "scope": [
+    "Europe",
+    "Asia",
+    "Africa",
+    "NorthAmerica",
+    "LatinAmerica",
+    "Oceania",
+    "Antarctica"
+   ],
+   "selectable": "region"
+  },
+  {
+   "id": "L1",
+   "label": "Mật độ dân số",
+   "fill": "L1",
+   "objects": [],
+   "scope": [
+    "Europe",
+    "Asia",
+    "Africa",
+    "NorthAmerica",
+    "LatinAmerica",
+    "Oceania",
+    "Antarctica"
+   ],
+   "selectable": "country"
+  },
+  {
+   "id": "L2",
+   "label": "Tỉ lệ dân đô thị",
+   "fill": "L2",
+   "objects": [],
+   "scope": [
+    "Europe",
+    "Asia",
+    "Africa",
+    "NorthAmerica",
+    "LatinAmerica",
+    "Oceania",
+    "Antarctica"
+   ],
+   "selectable": "country"
+  },
+  {
+   "id": "L3",
+   "label": "Đô thị lớn",
+   "fill": "SCOPE_TINT",
+   "objects": [
+    "L3"
+   ],
+   "scope": [
+    "Europe",
+    "Asia",
+    "Africa",
+    "NorthAmerica",
+    "LatinAmerica",
+    "Oceania",
+    "Antarctica"
+   ],
+   "selectable": "city",
+   "includeReferenceCities": true
+  },
+  {
+   "id": "L4",
+   "label": "Liên minh châu Âu — EU",
+   "fill": "L4",
+   "objects": [],
+   "scope": [
+    "Europe"
+   ],
+   "selectable": "country"
+  },
+  {
+   "id": "L5",
+   "label": "Các khu vực châu Á",
+   "fill": "L5",
+   "objects": [],
+   "scope": [
+    "Asia"
+   ],
+   "selectable": "asia_region"
+  }
+ ],
+ "cityFilter": "sgk",
+ "cityLevelSets": [
+  {
+   "region": "Europe",
+   "legendTitle": "Đô thị lớn – Châu Âu",
+   "sourceRef": "SGK Bài 2 H.1 tr.102",
+   "legendNote": "",
+   "levels": [
+    {
+     "level": 1,
+     "min": 10000000,
+     "color": "#2E9E4F",
+     "label": "Từ 10 triệu",
+     "radius": 0.018
+    },
+    {
+     "level": 2,
+     "min": 5000000,
+     "color": "#E84393",
+     "label": "5 đến dưới 10 triệu",
+     "radius": 0.013
+    },
+    {
+     "level": 3,
+     "min": 0,
+     "color": "#2D9CDB",
+     "label": "Dưới 5 triệu",
+     "radius": 0.009
+    }
+   ]
+  },
+  {
+   "region": "Asia",
+   "legendTitle": "Đô thị lớn – Châu Á",
+   "sourceRef": "SGK Bài 6 H.1 tr.116; Bảng 2 tr.117",
+   "legendNote": "",
+   "levels": [
+    {
+     "level": 1,
+     "min": 20000000,
+     "color": "#E53935",
+     "label": "Từ 20 triệu",
+     "radius": 0.02
+    },
+    {
+     "level": 2,
+     "min": 10000000,
+     "color": "#2E9E4F",
+     "label": "10 đến dưới 20 triệu",
+     "radius": 0.015
+    },
+    {
+     "level": 3,
+     "min": 5000000,
+     "color": "#E84393",
+     "label": "5 đến dưới 10 triệu",
+     "radius": 0.011
+    },
+    {
+     "level": 4,
+     "min": 0,
+     "color": "#2D9CDB",
+     "label": "Dưới 5 triệu",
+     "radius": 0.008
+    }
+   ]
+  },
+  {
+   "region": "Africa",
+   "legendTitle": "Đô thị lớn – Châu Phi",
+   "sourceRef": "Natural Earth – Populated Places",
+   "legendNote": "Dân số tham khảo từ Natural Earth.",
+   "levels": [
+    {
+     "level": 1,
+     "min": 20000000,
+     "color": "#E53935",
+     "label": "Từ 20 triệu",
+     "radius": 0.02
+    },
+    {
+     "level": 2,
+     "min": 10000000,
+     "color": "#2E9E4F",
+     "label": "10 đến dưới 20 triệu",
+     "radius": 0.015
+    },
+    {
+     "level": 3,
+     "min": 5000000,
+     "color": "#E84393",
+     "label": "5 đến dưới 10 triệu",
+     "radius": 0.011
+    },
+    {
+     "level": 4,
+     "min": 0,
+     "color": "#2D9CDB",
+     "label": "Dưới 5 triệu",
+     "radius": 0.008
+    }
+   ]
+  },
+  {
+   "region": "NorthAmerica",
+   "legendTitle": "Đô thị lớn – Bắc Mỹ",
+   "sourceRef": "SGK Bài 15 mục b tr.146",
+   "legendNote": "Nhóm “SGK không nêu số dân” chỉ áp dụng cho đô thị trong Bài 15. Các điểm bổ sung được xếp theo dân số tham khảo.",
+   "levels": [
+    {
+     "level": 1,
+     "min": 20000000,
+     "color": "#E53935",
+     "label": "Từ 20 triệu",
+     "radius": 0.02
+    },
+    {
+     "level": 2,
+     "min": 10000000,
+     "color": "#2E9E4F",
+     "label": "10 đến dưới 20 triệu",
+     "radius": 0.015
+    },
+    {
+     "level": 3,
+     "min": 5000000,
+     "color": "#E84393",
+     "label": "5 đến dưới 10 triệu",
+     "radius": 0.011
+    },
+    {
+     "level": 4,
+     "min": 0,
+     "color": "#2D9CDB",
+     "label": "Dưới 5 triệu",
+     "radius": 0.008
+    },
+    {
+     "level": 5,
+     "min": -1,
+     "color": "#263238",
+     "label": "SGK không nêu số dân",
+     "radius": 0.009
+    }
+   ]
+  },
+  {
+   "region": "LatinAmerica",
+   "legendTitle": "Đô thị lớn – Trung và Nam Mỹ",
+   "sourceRef": "SGK Bài 17 H.1 tr.153",
+   "legendNote": "",
+   "levels": [
+    {
+     "level": 1,
+     "min": 20000000,
+     "color": "#E53935",
+     "label": "Từ 20 triệu",
+     "radius": 0.02
+    },
+    {
+     "level": 2,
+     "min": 10000000,
+     "color": "#2E9E4F",
+     "label": "10 đến dưới 20 triệu",
+     "radius": 0.015
+    },
+    {
+     "level": 3,
+     "min": 5000000,
+     "color": "#E84393",
+     "label": "5 đến dưới 10 triệu",
+     "radius": 0.011
+    },
+    {
+     "level": 4,
+     "min": 0,
+     "color": "#2D9CDB",
+     "label": "Dưới 5 triệu",
+     "radius": 0.008
+    }
+   ]
+  },
+  {
+   "region": "Oceania",
+   "legendTitle": "Đô thị lớn – Châu Đại Dương",
+   "sourceRef": "SGK Bài 18 H.5 tr.160",
+   "legendNote": "Ngoài các đô thị Ô-xtrây-li-a trong SGK, bản đồ có thêm Auckland (New Zealand).",
+   "levels": [
+    {
+     "level": 1,
+     "min": 4000000,
+     "color": "#E53935",
+     "label": "Từ 4 triệu",
+     "radius": 0.02
+    },
+    {
+     "level": 2,
+     "min": 2000000,
+     "color": "#2E9E4F",
+     "label": "2 đến dưới 4 triệu",
+     "radius": 0.015
+    },
+    {
+     "level": 3,
+     "min": 1000000,
+     "color": "#E84393",
+     "label": "1 đến dưới 2 triệu",
+     "radius": 0.011
+    },
+    {
+     "level": 4,
+     "min": 0,
+     "color": "#2D9CDB",
+     "label": "Dưới 1 triệu",
+     "radius": 0.008
+    }
+   ]
+  }
+ ]
+}

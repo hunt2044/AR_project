@@ -5,7 +5,6 @@ using UnityEngine.UI;
 
 namespace ARGlobe
 {
-    /// <summary>Mot o so lieu tren the thong tin (vd. "Mat do" / "154" / "nguoi/km²").</summary>
     [Serializable]
     public class InfoStat
     {
@@ -13,7 +12,6 @@ namespace ARGlobe
         public InfoStat(string label, string value, string unit) { this.label = label; this.value = value; this.unit = unit; }
     }
 
-    /// <summary>Hiển thị bộ chọn lớp, chú giải, thông tin vùng chọn và hướng dẫn nhận marker.</summary>
     [RequireComponent(typeof(Canvas))]
     public partial class ObservationUI : MonoBehaviour
     {
@@ -39,9 +37,8 @@ namespace ARGlobe
         [Range(0.2f, 0.6f)] public float portraitCardMaxHeightRatio = 0.36f;
 
         [Header("Mau")]
-        public Color accentColor = new Color(1f, 0.353f, 0.122f);   // #FF5A1F
+        public Color accentColor = new Color(1f, 0.353f, 0.122f);
 
-        /// <summary>Nguoi dung bam nut dong (hoac doi lop) khi the dang hien thong tin doi tuong.</summary>
         public event Action InfoClosed;
         internal event Action<CityRef> NearbyCitySelected;
         internal event Action ScreenLayoutChanged;
@@ -59,14 +56,13 @@ namespace ARGlobe
                       _headerLine, _close, _closeIcon, _ddMarker, _ddSep, _itemLine;
         Text _hintText, _title, _subtitle, _note, _sheetLabel, _sheetIndex;
         Image _hintLedImg, _titleSwatch;
-        readonly List<Image> _frames = new List<Image>();   // vien 1.5 px thiet ke
+        readonly List<Image> _frames = new List<Image>();
         readonly Vector3[] _panelCorners = new Vector3[4];
         ScrollRect _scrollRect;
         GridLayoutGroup _rowsGrid;
         VerticalLayoutGroup _contentLayout, _statsLayout;
         Dropdown _dropdown;
 
-        // trang thai
         bool _trackingFound;
         bool _infoMode;
         string _infoTitle = "", _infoSubtitle = "", _infoBody = "";
@@ -74,15 +70,12 @@ namespace ARGlobe
         readonly List<InfoStat> _infoStats = new List<InfoStat>();
         IReadOnlyList<CityRef> _nearby;
         bool _portrait = true;
-        float _m = 2.7f;            // so don vi canvas cho 1 "px" thiet ke
+        float _m = 2.7f;
         float _cardMaxH, _cardMinH;
         int _legendCols = 1;
         Rect _lastSafe;
         Vector2Int _lastScreen;
 
-        //====================================================================
-        // vong doi
-        //====================================================================
         void Awake()
         {
             Build();
@@ -110,7 +103,6 @@ namespace ARGlobe
 
             UpdateSearch();
 
-            // den bao nhap nhay khi dang tim the danh dau
             if (_hintLedImg != null && _hint.gameObject.activeSelf)
             {
                 var c = accentColor;
@@ -134,10 +126,6 @@ namespace ARGlobe
             }
         }
 
-        //====================================================================
-        // API cong khai
-        //====================================================================
-        /// <summary>Hiển thị thông tin đối tượng được chọn trên thẻ chú giải.</summary>
         public void ShowInfo(string title, string subtitle, IList<InfoStat> stats, string body,
             Color? color = null, IReadOnlyList<CityRef> nearby = null)
         {
@@ -174,7 +162,6 @@ namespace ARGlobe
             return RectTransformUtility.WorldToScreenPoint(null, _panelCorners[1]).y;
         }
 
-        /// <summary>Dong thong tin doi tuong, quay ve chu giai. Phat InfoClosed neu dang mo.</summary>
         public void CloseInfo()
         {
             if (!_infoMode) return;
@@ -205,13 +192,10 @@ namespace ARGlobe
             if (_hint != null) _hint.gameObject.SetActive(!SearchOpen);
         }
 
-        //====================================================================
-        // su kien LayerManager
-        //====================================================================
         void OnViewChanged(ObservationView v)
         {
             if (v != null) SyncDropdown(v.id);
-            if (_infoMode) CloseInfo();   // doi lop -> dong the thong tin (LayerManager da xoa chon)
+            if (_infoMode) CloseInfo();
             else RefreshCard();
         }
 
@@ -220,9 +204,6 @@ namespace ARGlobe
             if (!_infoMode) RefreshCard();
         }
 
-        //====================================================================
-        // dung UI
-        //====================================================================
         void Build()
         {
             _scaler = GetComponent<CanvasScaler>();
@@ -239,7 +220,6 @@ namespace ARGlobe
             CityLabels.blocksRaycasts = false;
             cityLabels.gameObject.SetActive(false);
 
-            // --- goi y tracking ---
             _hint = NewRect("Hint", _root);
             AddImage(_hint, CHintBg, false);
             _hintLed = NewRect("Led", _hint);
@@ -249,9 +229,8 @@ namespace ARGlobe
             _hintText.text = Upper("Hướng camera vào thẻ đánh dấu");
             _hint.gameObject.SetActive(!_trackingFound);
 
-            // --- the thong tin / chu giai ---
             _card = NewRect("InfoCard", _root);
-            AddImage(_card, CPanel, true);                  // chan cham xuyen xuong qua cau
+            AddImage(_card, CPanel, true);
 
             _title = NewText("Title", _card, CInk, TextAnchor.UpperLeft);
             var swatch = NewRect("SelectedRegionColor", _card);
@@ -308,9 +287,8 @@ namespace ARGlobe
             _statsLayout = AddVerticalLayout(_stats);
             _note = NewText("Note", _content, CMuted, TextAnchor.UpperLeft);
 
-            AddFrame(_card);                          // ve sau cung -> nam tren noi dung
+            AddFrame(_card);
 
-            // --- khung "LOP THONG TIN" ---
             _sheet = NewRect("LayerSheet", _root);
             AddImage(_sheet, CPanel, true);
             _sheetLed = NewRect("Led", _sheet);
@@ -329,8 +307,6 @@ namespace ARGlobe
             go.name = "LayerDropdown";
             go.transform.SetParent(parent, false);
             var dd = go.GetComponent<Dropdown>();
-            // Do not leave the old and new selection marks visible during a fade
-            // when the first L3 frame takes longer to construct on mobile.
             dd.alphaFadeSpeed = 0f;
 
             var bg = go.GetComponent<Image>();
@@ -343,7 +319,6 @@ namespace ARGlobe
             dd.colors = cbd;
             AddFrame((RectTransform)go.transform);
 
-            // o vuong cam ben trai + vach ngan o mui ten
             _ddMarker = NewRect("Marker", go.transform);
             AddImage(_ddMarker, accentColor, false);
             _ddSep = NewRect("Separator", go.transform);
@@ -357,7 +332,6 @@ namespace ARGlobe
                 if (ai != null) { ai.sprite = UISprites.Chevron; ai.color = CInk; ai.preserveAspect = true; }
             }
 
-            // danh sach xo xuong
             var tpl = dd.template;
             if (tpl != null)
             {
@@ -395,10 +369,8 @@ namespace ARGlobe
                     cb.colorMultiplier = 1f;
                     cb.fadeDuration = 0.05f;
                     toggle.colors = cb;
-                    // muc dang chon: thanh cam ben trai (thay dau tick)
                     var mark = toggle.graphic as Image;
                     if (mark != null) { mark.sprite = null; mark.type = Image.Type.Simple; mark.color = accentColor; }
-                    // vach manh giua cac muc
                     _itemLine = NewRect("Item Line", item);
                     AddImage(_itemLine, CHair, false);
                 }
@@ -409,9 +381,6 @@ namespace ARGlobe
             return dd;
         }
 
-        //====================================================================
-        // dropdown
-        //====================================================================
         void PopulateDropdown()
         {
             if (_dropdown == null || layerManager == null) return;
@@ -435,9 +404,6 @@ namespace ARGlobe
                 _sheetIndex.text = (index + 1).ToString("00") + " / " + Mathf.Max(1, views.Count).ToString("00");
         }
 
-        //====================================================================
-        // bo cuc
-        //====================================================================
         void ApplyLayout()
         {
             _lastScreen = new Vector2Int(Screen.width, Screen.height);
@@ -452,7 +418,6 @@ namespace ARGlobe
             _scaler.referencePixelsPerUnit = 100f;
             float unitsPerPx = _portrait ? 1080f / Screen.width : 1080f / Screen.height;
 
-            // vung an toan
             Rect safe = _lastSafe;
             _root.anchorMin = new Vector2(safe.xMin / Screen.width, safe.yMin / Screen.height);
             _root.anchorMax = new Vector2(safe.xMax / Screen.width, safe.yMax / Screen.height);
@@ -466,7 +431,6 @@ namespace ARGlobe
             float line = Mathf.Max(2f, 1.5f * M);
             foreach (var f in _frames) UISprites.SetFrame(f, line);
 
-            // so do khung Lop
             float edge = 8f * M;
             float padX = 20f * M;
             float topPad = 18f * M;
@@ -501,7 +465,6 @@ namespace ARGlobe
                 _legendCols = 2;
             }
 
-            // hang nhan: [den cam] LOP THONG TIN ............ 02 / 06
             float led = 6f * M;
             Place(_sheetLed, new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(padX, -topPad - labelH * 0.5f), new Vector2(led, led));
             var lr = _sheetLabel.rectTransform;
@@ -521,7 +484,6 @@ namespace ARGlobe
 
             LayoutSearch(safeW, M, edge);
 
-            // goi y tracking
             float hintH = 34f * M;
             Place(_hint, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -edge * 2f),
                 new Vector2(Mathf.Min(safeW - 2f * edge - 104f * M, 300f * M), hintH));
@@ -530,7 +492,6 @@ namespace ARGlobe
             _hintText.rectTransform.offsetMax = new Vector2(-12f * M, 0f);
             SetFont(_hintText, FontKind.SemiBold, 12f * M);
 
-            // nut dong
             float closeS = 28f * M;
             _close.sizeDelta = new Vector2(closeS, closeS);
             _closeIcon.sizeDelta = new Vector2(closeS * 0.6f, closeS * 0.6f);
@@ -542,7 +503,7 @@ namespace ARGlobe
 
         void StyleDropdown(float ddH, float M, float line)
         {
-            float cell = ddH;                                     // o mui ten vuong
+            float cell = ddH;
             float marker = 8f * M;
             Place(_ddMarker, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(14f * M, 0f), new Vector2(marker, marker));
             _ddSep.anchorMin = new Vector2(1f, 0f);
@@ -619,9 +580,6 @@ namespace ARGlobe
             }
         }
 
-        //====================================================================
-        // the thong tin / chu giai
-        //====================================================================
         void RefreshCard()
         {
             if (_card == null || SearchOpen) return;
@@ -644,7 +602,7 @@ namespace ARGlobe
                 items = data.items;
                 subtitle = items != null && items.Count > 0 ? "Chú giải" : "";
                 var cv = layerManager.CurrentView;
-                circles = cv != null && cv.fill == "SCOPE_TINT";   // L3: cham do thi -> o mau tron
+                circles = cv != null && cv.fill == "SCOPE_TINT";
             }
 
             bool hasRows = !_infoMode && items != null && items.Count > 0;
@@ -653,7 +611,6 @@ namespace ARGlobe
             _card.gameObject.SetActive(show);
             if (!show) return;
 
-            // dau the
             _title.text = title;
             SetFont(_title, FontKind.SemiBold, 18f * M);
             bool showSwatch = _infoMode && _infoColor.HasValue;
@@ -664,7 +621,6 @@ namespace ARGlobe
             _subtitle.gameObject.SetActive(!string.IsNullOrEmpty(subtitle));
             _close.gameObject.SetActive(_infoMode);
 
-            // noi dung
             _rows.gameObject.SetActive(hasRows);
             ClearChildren(_rows);
             if (hasRows) foreach (var it in items) CreateLegendRow(it, circles, M);
@@ -692,7 +648,6 @@ namespace ARGlobe
             float closeS = 28f * M;
             bool closeOn = _close.gameObject.activeSelf;
 
-            // dau the
             bool swatchOn = _titleSwatch.gameObject.activeSelf;
             float titleInset = swatchOn ? 20f * M : 0f;
             float textW = w - 2f * p - titleInset - (closeOn ? closeS + 8f * M : 0f);
@@ -721,7 +676,6 @@ namespace ARGlobe
                 headerH = Mathf.Max(headerH, closeS - p * 0.3f);
             }
 
-            // vach duoi dau the
             float hairH = Mathf.Max(1f, M);
             float lineGap = 8f * M;
             _headerLine.anchorMin = new Vector2(0f, 1f); _headerLine.anchorMax = new Vector2(1f, 1f);
@@ -729,7 +683,6 @@ namespace ARGlobe
             _headerLine.sizeDelta = new Vector2(-2f * p, hairH);
             _headerLine.anchoredPosition = new Vector2(0f, -(p + headerH + lineGap));
 
-            // vung cuon
             float cw = w - 2f * p;
             _scroll.anchorMin = new Vector2(0f, 1f);
             _scroll.anchorMax = new Vector2(1f, 1f);
@@ -751,7 +704,7 @@ namespace ARGlobe
 
             LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
             float contentH = LayoutUtility.GetPreferredHeight(_content);
-            float top = p + headerH + lineGap + hairH + lineGap;   // noi dung bat dau duoi vach
+            float top = p + headerH + lineGap + hairH + lineGap;
 
             float cardMaxHeight = _cardMaxH + (continentLegend && !_portrait ? 24f * M : 0f);
             float maxScroll = Mathf.Max(40f * M, cardMaxHeight - (top + p));
@@ -765,9 +718,9 @@ namespace ARGlobe
 
             _scroll.sizeDelta = new Vector2(-2f * p, scrollH);
             _scroll.anchoredPosition = new Vector2(0f, -top);
-            _content.anchoredPosition = Vector2.zero;             // ve dau danh sach
+            _content.anchoredPosition = Vector2.zero;
             _scrollRect.velocity = Vector2.zero;
-            _scrollRect.enabled = contentH > scrollH + 0.5f;     // khong cuon neu vua
+            _scrollRect.enabled = contentH > scrollH + 0.5f;
             _card.sizeDelta = new Vector2(w, cardH);
         }
 
@@ -780,7 +733,7 @@ namespace ARGlobe
             var si = AddImage(sw, item.color, false);
             if (circle)
             {
-                UISprites.SetRadius(si, s * 0.5f);              // cham do thi: tron
+                UISprites.SetRadius(si, s * 0.5f);
             }
             else
             {
@@ -795,7 +748,7 @@ namespace ARGlobe
             SetFont(t, FontKind.Regular, 13.5f * M);
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Truncate;
-            t.resizeTextForBestFit = true;                     // nhan dai thi thu nho chu vua o
+            t.resizeTextForBestFit = true;
             t.resizeTextMinSize = Mathf.RoundToInt(10f * M);
             t.resizeTextMaxSize = Mathf.RoundToInt(13.5f * M);
         }
@@ -874,9 +827,6 @@ namespace ARGlobe
             }
         }
 
-        //====================================================================
-        // tien ich
-        //====================================================================
         enum FontKind { Regular, SemiBold, Mono }
 
         Font FontFor(FontKind kind)
@@ -941,7 +891,6 @@ namespace ARGlobe
             Stretch(frame);
             var image = AddImage(frame, CInk, false);
             UISprites.SetFrame(image, thin ? Mathf.Max(1f, _m) : Mathf.Max(2f, 1.5f * _m));
-            // Viền mảnh của ô chú giải được tạo lại mỗi lần cập nhật thẻ.
             if (!thin) _frames.Add(image);
         }
 

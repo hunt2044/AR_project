@@ -3,7 +3,6 @@ using Vuforia;
 
 namespace ARGlobe
 {
-    // Apply the settled pose before the HUD projects the city labels in LateUpdate.
     [DefaultExecutionOrder(-100)]
     public class ARTrackingSmoother : MonoBehaviour
     {
@@ -75,7 +74,6 @@ namespace ARGlobe
                 ResetSmoothing();
             }
 
-            // The relative pose determines screen jitter regardless of which object Vuforia moves.
             Vector3 position = trackingTarget.TransformPoint(_offsetPosition);
             Quaternion rotation = trackingTarget.rotation * _offsetRotation;
             if (space != null)
@@ -109,7 +107,6 @@ namespace ARGlobe
 
         static float Weight(float sharpness, float error, float smallError, float largeError, float deltaTime)
         {
-            // Reject small pose changes while catching up quickly to deliberate movement.
             float motion = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(smallError, largeError, error));
             float response = Mathf.Lerp(Mathf.Max(0.1f, sharpness), Mathf.Max(sharpness, MovingSharpness), motion);
             return 1f - Mathf.Exp(-response * deltaTime);

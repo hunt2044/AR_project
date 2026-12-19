@@ -4,25 +4,23 @@ using UnityEngine;
 
 namespace ARGlobe
 {
-    // ---- Cac class nay khop voi file JSON trong Assets/Resources (JsonUtility chi doc duoc field public, khong doc Dictionary).
-    // Gia tri thieu trong JSON duoc ghi la -1 (vi du urban_pct_2020 chua nhap).
 
     [Serializable]
     public class Country
     {
-        public int id;                 // 1..242, khop voi kenh R cua country_id_4096.png
+        public int id;
         public string iso3;
         public string name, name_vi;
-        public string region_sgk;      // Europe, Asia, Africa, NorthAmerica, LatinAmerica, Oceania, Antarctica, Other
+        public string region_sgk;
         public string asia_region, pop_source;
-        public string[] also_regions;  // vung phu: LB Nga thuoc Europe va con duoc tinh vao Asia (SGK to ca Nga tren ban do chau A)
-        public int eu_member;          // 1 = thanh vien EU27
+        public string[] also_regions;
+        public int eu_member;
         public float area_km2, lat_anchor, lon_anchor;
         public long population;
         public float density_2020, urban_pct_2020;
         public string density_source;
-        public string display_as;           // neu khong rong: lay thong tin tu quoc gia co id iso3 nay (vi du HKG/MAC -> CHN)
-        public int eu_join_year = -1;       // nam gia nhap EU, -1 neu chua co / khong phai EU
+        public string display_as;
+        public int eu_join_year = -1;
     }
 
     [Serializable]
@@ -32,15 +30,14 @@ namespace ARGlobe
         public float lat, lon;
         public long population;
         public int is_capital;
-        public int sgk;                         // 1 = co tren luoc do SGK, 0 = khong
-        public int sgk_level;                   // nhom do thi theo SGK
-        public string sgk_name;                 // ten dien tu SGK
-        public int sgk_population = -1;         // so dan theo SGK (-1 = chua co)
+        public int sgk;
+        public int sgk_level;
+        public string sgk_name;
+        public int sgk_population = -1;
 
         public string DisplayName => !string.IsNullOrEmpty(sgk_name) ? sgk_name
             : !string.IsNullOrEmpty(name_vi) ? name_vi : name;
 
-        // A missing count must not hide a city or change its textbook classification.
         public long DisplayPopulation => sgk_population > 0 ? sgk_population
             : population > 0 ? population : -1;
     }
@@ -50,37 +47,35 @@ namespace ARGlobe
     public class Region
     {
         public string id, name_vi, color;
-        public int mapId;  // Kênh G của bản đồ ID. 0 là đại dương.
+        public int mapId;
         public float lat, lon;
         public string location_text;
     }
 
     [Serializable] public class Bin { public float min; public string color, label; }
     [Serializable] public class Cat { public string value, color, label; }
-    [Serializable] public class CityLevel { public int level; public long min; public string color, label; public float radius; }   // min: so dan toi thieu cua muc
+    [Serializable] public class CityLevel { public int level; public long min; public string color, label; public float radius; }
 
     [Serializable] public class ObservationView
     {
-        public string id;           // L0, L1, L2, L3, L4, L5
-        public string label;        // hien thi tren dropdown
-        public string fill;         // L0, L1, L2, L4, L5 hoac SCOPE_TINT
-        public string[] objects;    // layer doi tuong, vi du ["L3"]
-        public string[] scope;      // cac region_sgk duoc bat
-        public string selectable;   // region | country | city | asia_region
+        public string id;
+        public string label;
+        public string fill;
+        public string[] objects;
+        public string[] scope;
+        public string selectable;
         public bool includeReferenceCities;
     }
 
     [Serializable] public class CityLevelSet
     {
-        public string region;          // region_sgk
+        public string region;
         public string legendTitle;
-        public CityLevel[] levels;     // su dung class CityLevel co san: level, min, color, label, radius
+        public CityLevel[] levels;
 
         public CityLevel LevelFor(City city)
         {
             if (levels == null) return null;
-            // SGK categories are authoritative even if the reference estimate differs.
-            // Negative thresholds are reserved for special SGK categories.
             foreach (var item in levels)
             {
                 if (city.sgk == 1 ? item.level == city.sgk_level
@@ -101,8 +96,8 @@ namespace ARGlobe
     [Serializable]
     public class LayerDef
     {
-        public string id, type, field, title, noDataColor;   // type: region | bins | category | cities
-        public Bin[] bins;             // bins: sap giam dan theo min, lay bin dau tien co value >= min
+        public string id, type, field, title, noDataColor;
+        public Bin[] bins;
         public Cat[] cats;
         public CityLevel[] levels;
     }
@@ -112,8 +107,6 @@ namespace ARGlobe
     [Serializable] class RegionFile { public Region[] regions = Array.Empty<Region>(); }
     [Serializable] class LayerFile { public LayerDef[] layers = Array.Empty<LayerDef>(); }
 
-    /// <summary>Nap du lieu mot lan tu Assets/Resources/*.json. Dung Resources (khong dung StreamingAssets)
-    /// vi tren Android StreamingAssets nam trong APK, File.ReadAllText khong doc duoc.</summary>
     public static class DataStore
     {
         internal const string VietnamIsoCode = "VNM";
@@ -152,8 +145,6 @@ namespace ARGlobe
             _loaded = true;
         }
 
-        /// <summary>Tra ve quoc gia chinh thuc de hien thi: neu co display_as va tim thay theo iso3
-        /// thi tra ve quoc gia do, nguoc lai tra ve c.</summary>
         public static Country Resolve(Country c)
         {
             if (!string.IsNullOrEmpty(c.display_as) && CountryByIso.TryGetValue(c.display_as, out var target))
@@ -161,7 +152,6 @@ namespace ARGlobe
             return c;
         }
 
-        /// <summary>Tra ve chu giai do thi cua mot vung (theo CityLevelSet), hoac null neu khong co.</summary>
         public static CityLevelSet FindCityLevelSet(string region)
         {
             if (CityLevelSets == null) return null;

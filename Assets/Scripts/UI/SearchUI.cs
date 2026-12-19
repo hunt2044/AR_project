@@ -5,7 +5,6 @@ using UnityEngine.UI;
 
 namespace ARGlobe
 {
-    // Part of ObservationUI so search uses the same fonts, frames and safe area.
     public partial class ObservationUI
     {
         internal event Func<GlobeSearch.Result, bool> SearchSelected;
@@ -86,7 +85,6 @@ namespace ARGlobe
             _results.content = NewRect("Content", viewport);
             _results.onValueChanged.AddListener(_ => BindRows());
 
-            // Four visible results and one extra for partially visible items.
             for (int i = 0; i < 5; i++)
             {
                 var rect = NewRect("Result", _results.content);

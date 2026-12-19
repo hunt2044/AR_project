@@ -5,7 +5,6 @@ using UnityEngine.UI;
 
 namespace ARGlobe
 {
-    /// <summary>Quản lý chấm, nhãn và chú giải theo vùng cho lớp đô thị.</summary>
     public class CitiesLayer : IGlobeLayer, IDisposable
     {
         class Entry
@@ -32,7 +31,6 @@ namespace ARGlobe
         bool _cachedReferences;
         CanvasGroup _labels;
 
-        // vung (region_sgk) -> (level -> muc chu giai) cua cac cham dang hien, sap theo level
         readonly Dictionary<string, SortedDictionary<int, LegendItem>> _usedByRegion =
             new Dictionary<string, SortedDictionary<int, LegendItem>>();
 
@@ -66,8 +64,6 @@ namespace ARGlobe
                 return;
             }
             ClearEntries();
-            // Reuse the globe's sphere mesh, with explicit component references for
-            // IL2CPP. CreatePrimitive can lose its collider in a stripped player.
             Mesh sphere = _view.globe.GetComponent<MeshFilter>().sharedMesh;
             _root = new GameObject("CitiesLayer");
             _root.SetActive(false);
@@ -86,7 +82,6 @@ namespace ARGlobe
                 dot.transform.SetParent(_root.transform, false);
                 Vector3 dir = _view.LatLonToLocal(city.lat, city.lon).normalized;
                 dot.transform.localPosition = dir * (_view.radius + 0.002f);
-                // Smaller reference dots leave the original SGK landmarks readable.
                 float scale = references && city.sgk != 1 ? 0.65f : 1.15f;
                 dot.transform.localScale = Vector3.one * (lv.radius * 2f * scale);
                 dot.AddComponent<MeshFilter>().sharedMesh = sphere;
@@ -110,7 +105,6 @@ namespace ARGlobe
                     renderer = rend, collider = collider });
             }
 
-            // The most populous cities get the label when nearby dots would overlap.
             _entries.Sort((a, b) => useSgk
                 ? b.city.DisplayPopulation.CompareTo(a.city.DisplayPopulation)
                 : b.city.population.CompareTo(a.city.population));
@@ -139,7 +133,6 @@ namespace ARGlobe
             bool visible = IsShown && _view.CanInteract;
             if (_root.activeSelf == visible) return;
             _root.SetActive(visible);
-            // Vuforia can disable components at loss and skip inactive children on reacquisition.
             if (!visible) return;
             foreach (var entry in _entries)
             {

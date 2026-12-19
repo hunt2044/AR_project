@@ -60,7 +60,6 @@ namespace ARGlobe
             _index.Add(result);
         }
 
-        // Ignore accents, punctuation and spacing in both SGK and international names.
         static string Fold(string text)
         {
             var key = new StringBuilder();

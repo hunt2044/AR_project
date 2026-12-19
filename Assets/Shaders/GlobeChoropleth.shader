@@ -1,6 +1,3 @@
-// Built-in Render Pipeline. (URP/HDRP can viet lai theo HLSL cua pipeline do.)
-// R = ID quốc gia, G = ID châu lục (regions.json), B = đảo nhỏ cần viền mảnh.
-// Ranh giới Âu–Á trong kênh G dựa trên Alexandr Trubetskoy: https://sashamaps.net/resources/europe-asia-boundary/
 Shader "ARGlobe/Choropleth"
 {
     Properties
@@ -29,7 +26,7 @@ Shader "ARGlobe/Choropleth"
             sampler2D _BaseTex;
             sampler2D _IdTex;
             sampler2D _Palette;
-            float4 _IdTex_TexelSize;   // Unity tu dien (x = 1/width, y = 1/height)
+            float4 _IdTex_TexelSize;
             fixed4 _BorderColor;
             float _BorderWidth;
             float _Highlight;
@@ -56,7 +53,6 @@ Shader "ARGlobe/Choropleth"
                 return floor(tex2D(_IdTex, uv).r * 255.0 + 0.5);
             }
 
-            // Use luminance to preserve the hues of the map and its legend.
             half3 shadeGlobe(half3 color, half3 normal)
             {
                 half facing = dot(normalize(normal), _WorldSpaceLightPos0.xyz);
@@ -82,7 +78,6 @@ Shader "ARGlobe/Choropleth"
                     col = pal.rgb;
                     if (continents) return fixed4(shadeGlobe(col, i.worldNormal), 1);
 
-                    // vien quoc gia: pixel ben canh co ID khac -> la bien
                     float borderWidth = ids.b > 0.5 ? min(_BorderWidth, 0.5) : _BorderWidth;
                     float2 d = _IdTex_TexelSize.xy * borderWidth;
                     float edge = 0.0;
@@ -92,7 +87,6 @@ Shader "ARGlobe/Choropleth"
                     edge = max(edge, abs(IdAt(i.uv + float2(0.0, -d.y)) - id) > 0.5 ? 1.0 : 0.0);
                     col = lerp(col, _BorderColor.rgb, edge * 0.85);
 
-                    // nuoc dang duoc chon sang len
                     float hl = 1.0 - saturate(abs(id - _Highlight));
                     col = lerp(col, fixed3(1, 1, 1), hl * 0.45);
                 }
@@ -101,7 +95,6 @@ Shader "ARGlobe/Choropleth"
             }
             ENDCG
         }
-        // Cast the opaque globe mesh into Unity's directional shadow map.
         UsePass "Legacy Shaders/VertexLit/SHADOWCASTER"
     }
 }

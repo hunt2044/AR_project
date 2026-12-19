@@ -6,8 +6,6 @@ Shader "ARGlobe/GlobeShadow"
     }
     SubShader
     {
-        // Include the marker in the camera depth texture for screen-space shadows.
-        // The forward pass only darkens the camera feed where the shadow map is occluded.
         Tags { "Queue"="Geometry+10" "RenderType"="Opaque" "IgnoreProjector"="True" }
         Pass
         {
@@ -48,7 +46,6 @@ Shader "ARGlobe/GlobeShadow"
             }
             ENDCG
         }
-        // Unity reuses this pass for camera depth. The receiver's Cast Shadows is Off.
         UsePass "Legacy Shaders/VertexLit/SHADOWCASTER"
     }
 }

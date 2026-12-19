@@ -4,7 +4,6 @@ using UnityEngine;
 
 namespace ARGlobe
 {
-    /// <summary>Đồng bộ lớp bản đồ, đối tượng và chú giải của chế độ quan sát.</summary>
     public class LayerManager : MonoBehaviour
     {
         const string CityTint = "SCOPE_TINT";
@@ -76,7 +75,6 @@ namespace ARGlobe
                 return;
             }
 
-            // Chỉ cập nhật menu sau khi bảng màu và tất cả chấm đã sẵn sàng.
             var previous = _currentView;
             var previousRegion = _legendRegion;
             try

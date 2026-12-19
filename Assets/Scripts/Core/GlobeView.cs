@@ -5,7 +5,6 @@ using UnityEngine;
 namespace ARGlobe
 {
 
-    // After tracking smoothing (-100), before projecting city labels.
     [DefaultExecutionOrder(-50)]
     public class GlobeView : MonoBehaviour
     {
@@ -52,7 +51,7 @@ namespace ARGlobe
             get
             {
                 if (globe == null || !globe.enabled || !globe.gameObject.activeInHierarchy) return false;
-                if (_observer == null) return true; // Standalone preview without an ImageTarget.
+                if (_observer == null) return true;
                 var status = _observer.TargetStatus.Status;
                 return _observer.isActiveAndEnabled &&
                     (status == Vuforia.Status.TRACKED || status == Vuforia.Status.EXTENDED_TRACKED);
@@ -128,7 +127,6 @@ namespace ARGlobe
                 return;
             }
 
-            // By default the light points straight down onto the marker, independent of camera roll.
             Transform plane = _shadow.transform.parent;
             Vector3 up = plane.up;
             Vector3 toLight = up;
@@ -144,8 +142,6 @@ namespace ARGlobe
             Vector3 center = globe.transform.position;
             float r = radius * Mathf.Abs(globe.transform.lossyScale.x);
             float height = Vector3.Dot(center - plane.position, up);
-            // Size the receiver to contain the shadow, including at a slant. Only Unity's
-            // shadow map determines which parts of this plane darken the camera feed.
             float incidence = Vector3.Dot(toLight, up);
             _shadow.transform.position = center - (height / incidence) * toLight + 0.0005f * up;
             float extent = 1.5f * r / (incidence * Mathf.Max(0.0001f, Mathf.Abs(plane.lossyScale.x)));
@@ -155,8 +151,6 @@ namespace ARGlobe
 
         void SetMarkerShadowQuality(bool active)
         {
-            // The Android preset spreads a low-resolution map over 20 m for a 20 cm target.
-            // Limit its range only while tracking, without editing the project's presets.
             if (active)
             {
                 if (!Application.isPlaying) return;
@@ -241,7 +235,6 @@ namespace ARGlobe
 
         void ClampZoom(Camera camera)
         {
-            // Camera motion can invalidate a zoom chosen earlier, even without touch input.
             float limit = LimitZoomBeforeNearClip(camera, _gestures.maxScale);
             if (limit > 0f && globe.transform.localScale.x > limit)
                 globe.transform.localScale = Vector3.one * limit;
@@ -255,7 +248,6 @@ namespace ARGlobe
                 : maximum;
         }
 
-        // L0 selects the closest region over water. L3 also requires a minimum facing angle.
         internal Region FacingRegion(Camera camera, HashSet<string> scope, float minFacing = float.NegativeInfinity)
         {
             Transform sphere = globe.transform;
@@ -276,8 +268,6 @@ namespace ARGlobe
             return best;
         }
 
-        // Unity's sphere leaves gaps between UV triangles near the poles. Region
-        // centroids need a direction even when no triangle covers the exact UV.
         internal Vector3 RegionDirection(Region region)
         {
             float u = Mathf.Repeat((region.lon + lonOffsetDeg + 180f) / 360f, 1f);
@@ -289,7 +279,6 @@ namespace ARGlobe
         {
             if (_primeMeridian == Vector3.zero)
             {
-                // Lấy hai trục từ UV của Sphere để khớp hướng của texture trên mesh.
                 _primeMeridian = LatLonToLocal(0f, -lonOffsetDeg).normalized;
                 _eastMeridian = LatLonToLocal(0f, 90f - lonOffsetDeg).normalized;
             }
@@ -323,9 +312,6 @@ namespace ARGlobe
             _cachedMesh = mesh;
         }
 
-        // Returns coordinates LOCAL TO THE RENDERER'S MESH.
-        // CitiesLayer already parents its dots to globe.transform, so the spaces match.
-        // This assumes an origin-centered Sphere and the existing shader's direct UV sampling.
         public Vector3 LatLonToLocal(float lat, float lon)
         {
             CacheMesh();

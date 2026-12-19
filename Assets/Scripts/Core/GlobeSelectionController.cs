@@ -5,12 +5,11 @@ using UnityEngine;
 
 namespace ARGlobe
 {
-    /// <summary>Chọn đối tượng theo lớp bản đồ và căn vùng chọn phía trên thẻ thông tin.</summary>
     public class GlobeSelectionController : MonoBehaviour
     {
-        public LayerManager layerManager;   // de trong = tu dong tim
-        public ObservationUI ui;            // de trong = tu dong tim
-        public Camera eventCamera;          // de trong = Camera.main
+        public LayerManager layerManager;
+        public ObservationUI ui;
+        public Camera eventCamera;
         [Tooltip("Bản đồ ID (R: quốc gia, G: châu lục, B: đảo nhỏ), cần Read/Write. Để trống để lấy từ material _IdTex.")]
         public Texture2D idTexture;
 
@@ -108,7 +107,6 @@ namespace ARGlobe
             CityRef marker = result.city != null ? layerManager.FindCity(result.city) : null;
             if (result.city != null && marker == null) return false;
 
-            // Restore the panels before measuring the available area for focus.
             ui.CloseSearch();
             if (marker != null) ShowCity(marker);
             else if (result.region != null) ShowRegion(result.region.mapId, Vector3.zero, eventCamera);
@@ -153,11 +151,10 @@ namespace ARGlobe
             else if (view.selectable == "asia_region") ShowAsiaRegion(DataStore.Resolve(raw).asia_region, direction);
         }
 
-        // country (L1/L2/L4)
         void ShowCountry(Country raw, ObservationView view, Vector3 direction)
         {
             if (!layerManager.IsInScope(raw)) return;
-            var disp = DataStore.Resolve(raw);          // display_as: HKG/MAC -> CHN, CYN -> CYP
+            var disp = DataStore.Resolve(raw);
 
             bool demographic = view.id == "L1" || view.id == "L2";
             bool polar = demographic && disp.region_sgk == "Antarctica";
@@ -183,13 +180,12 @@ namespace ARGlobe
                         disp.eu_join_year > 0 ? disp.eu_join_year.ToString(CultureInfo.InvariantCulture) : NoData, ""));
             }
 
-            layerManager.Highlight(raw.id);             // highlight raw.id (vung dang cham)
+            layerManager.Highlight(raw.id);
             ui.ShowInfo(NameVi(disp), RegionNameVi(disp.region_sgk), stats, "");
             CacheFootprints();
             Focus(_countryFootprints?[raw.id], direction, direction, country: true);
         }
 
-        // asia_region (L5)
         void ShowAsiaRegion(string value, Vector3 direction)
         {
             if (string.IsNullOrEmpty(value)) return;
@@ -199,7 +195,6 @@ namespace ARGlobe
             var cat = Array.Find(categories, c => c.value == value);
             if (cat == null) return;
 
-            // Gộp tên theo display_as, giữ đủ các vùng để căn khung.
             var names = new List<string>();
             var seen = new HashSet<string>();
             var footprint = new List<Vector3>();
@@ -219,7 +214,6 @@ namespace ARGlobe
             Focus(footprint, direction, direction);
         }
 
-        // region (L0)
         void ShowRegion(int id, Vector3 direction, Camera camera)
         {
             var scope = layerManager.ActiveRegions;
@@ -234,7 +228,6 @@ namespace ARGlobe
             Focus(_regionFootprints?[region.mapId], _view.RegionDirection(region), id > 0 ? direction : Vector3.zero);
         }
 
-        // city (L3)
         void ShowCity(CityRef marker)
         {
             if (marker == null || !marker.gameObject.activeInHierarchy || !_view.CanInteract
@@ -256,8 +249,6 @@ namespace ARGlobe
                 : population > 0 ? "Dân số (tham khảo)" : "Dân số";
             var stats = new List<InfoStat> { NumRow(label, population, "người") };
 
-            // A smaller sphere can be completely enclosed by another at any zoom.
-            // Query only on selection, so all cities stay at their true coordinates.
             var nearby = new List<CityRef>();
             Transform dot = marker.transform;
             foreach (var hit in Physics.OverlapSphere(dot.position, Mathf.Abs(dot.lossyScale.x) * 0.5f))
@@ -294,7 +285,6 @@ namespace ARGlobe
             int pixelSize = texture.format == TextureFormat.RGB24 ? 3 : texture.format == TextureFormat.RGBA32 ? 4 : 0;
             var pixels = pixelSize > 0 ? texture.GetPixelData<byte>(0) : default;
 
-            // Khoảng 1° mỗi mẫu. Điểm chạm thật vẫn được dùng cho đảo nhỏ hơn lưới.
             for (int y = strideY / 2; y < texture.height; y += strideY)
             for (int x = strideX / 2; x < texture.width; x += strideX)
             {
@@ -319,8 +309,6 @@ namespace ARGlobe
             }
             if (DataStore.CountryByIso.TryGetValue(DataStore.VietnamIsoCode, out Country vietnam))
             {
-                // These islands are smaller than the regular 1° grid. Their atlas bounds keep them
-                // in frame without letting a denser sample push the view away from the mainland.
                 int west = Mathf.FloorToInt((110f + 180f) / 360f * texture.width);
                 int east = Mathf.CeilToInt((119f + 180f) / 360f * texture.width);
                 int south = Mathf.FloorToInt((6f + 90f) / 180f * texture.height);
@@ -381,7 +369,6 @@ namespace ARGlobe
                 ui.GetGlobeScreenRect(), _gestures.maxScale, _countrySelected);
         }
 
-        /// <summary>Texture ID: lay tu Inspector, khong thi tu material _IdTex. Can Read/Write de GetPixel.</summary>
         Texture2D ResolveIdTexture()
         {
             if (_idTex != null) return _idTex;

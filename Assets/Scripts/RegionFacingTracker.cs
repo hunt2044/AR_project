@@ -2,7 +2,6 @@ using UnityEngine;
 
 namespace ARGlobe
 {
-    /// <summary>Cập nhật chú giải đô thị theo châu lục hướng về camera.</summary>
     [RequireComponent(typeof(LayerManager))]
     public class RegionFacingTracker : MonoBehaviour
     {
@@ -25,7 +24,7 @@ namespace ARGlobe
             if (_layerManager == null) return;
             if (_layerManager.CurrentViewId != "L3")
             {
-                _remaining = 0f; // Cập nhật ngay khi quay lại L3.
+                _remaining = 0f;
                 return;
             }
 

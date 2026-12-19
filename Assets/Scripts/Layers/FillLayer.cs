@@ -2,7 +2,6 @@ using System.Collections.Generic;
 
 namespace ARGlobe
 {
-    /// <summary>Dùng cùng một bảng màu để tô bản đồ và vẽ chú giải.</summary>
     public class FillLayer : IGlobeLayer
     {
         public const string NoDataLabel = "Chưa có dữ liệu";
@@ -66,7 +65,6 @@ namespace ARGlobe
 
             foreach (var country in DataStore.Countries)
             {
-                // Tra số liệu theo display_as nhưng giữ ID gốc khi tô texture.
                 var display = DataStore.Resolve(country);
                 if (!ctx.InScope(country) && !(_def.id == "L4" && display.eu_member == 1)) continue;
                 int index = LegendIndex(display);
@@ -75,7 +73,7 @@ namespace ARGlobe
             }
         }
 
-        public void Hide() { } // LayerManager xóa bảng màu khi chuyển lớp.
+        public void Hide() { }
 
         int LegendIndex(Country country)
         {

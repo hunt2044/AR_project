@@ -3,7 +3,6 @@ using UnityEngine;
 
 namespace ARGlobe
 {
-    /// <summary>Phân biệt chạm, kéo xoay và chụm để zoom bằng Input Manager.</summary>
     public class ARGestureController : MonoBehaviour
     {
         public enum RotationMode { Turntable, Trackball }
@@ -112,9 +111,7 @@ namespace ARGlobe
                 return;
             }
 
-            // Sau khi mất dấu hoặc chụm, phải nhấc tay và chạm lại.
             if (_fingerId != touch.fingerId) return;
-            // Với cú vuốt nhanh, vị trí có thể chỉ vượt ngưỡng ở mẫu cuối.
             if (!_dragging && (touch.position - _startPos).magnitude >= TapSlopPx)
                 _dragging = true;
             if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
@@ -166,12 +163,10 @@ namespace ARGlobe
                 return;
             }
 
-            // Kéo ngang xoay quanh trục Bắc–Nam của quả cầu.
             Vector3 pole = transform.up;
             float sign = Vector3.Dot(pole, camUp) >= 0f ? 1f : -1f;
             transform.Rotate(pole, -yawDeg * sign, Space.World);
 
-            // Kéo dọc thay đổi độ nghiêng quanh trục ngang của màn hình.
             Vector3 poleOnPlane = Vector3.ProjectOnPlane(transform.up, camRight);
             if (poleOnPlane.sqrMagnitude > 1e-6f)
             {

@@ -3,7 +3,6 @@ using UnityEngine.UI;
 
 namespace ARGlobe
 {
-    /// <summary>Tạo và tái sử dụng sprite cho khung, chấm đô thị và nút điều khiển.</summary>
     internal static class UISprites
     {
         const int RoundSize = 132;
@@ -16,7 +15,6 @@ namespace ARGlobe
 
         static Sprite Frame { get { if (_frame == null) _frame = MakeFrame(); return _frame; } }
 
-        /// <summary>Dat Image thanh khung vien vuong voi do day (don vi canvas).</summary>
         public static void SetFrame(Image img, float thickness)
         {
             if (img == null) return;
@@ -47,7 +45,6 @@ namespace ARGlobe
         public static Sprite Chevron { get { if (_chevron == null) _chevron = MakeIcon(IconChevron); return _chevron; } }
         public static Sprite Close { get { if (_close == null) _close = MakeIcon(IconClose); return _close; } }
 
-        /// <summary>Dat ban kinh bo goc (don vi canvas) cho Image dung sprite Round.</summary>
         public static void SetRadius(Image img, float radius)
         {
             if (img == null) return;
@@ -57,7 +54,6 @@ namespace ARGlobe
             img.pixelsPerUnitMultiplier = RoundRadius / Mathf.Max(0.5f, radius);
         }
 
-        //--------------------------------------------------------------------
         static Texture2D NewTex(int size)
         {
             var t = new Texture2D(size, size, TextureFormat.RGBA32, false);
@@ -88,7 +84,7 @@ namespace ARGlobe
             return Sprite.Create(tex, new Rect(0, 0, IconSize, IconSize), new Vector2(0.5f, 0.5f), 100f);
         }
 
-        delegate float Shape(Vector2 p);   // Khoảng cách có dấu, âm ở bên trong.
+        delegate float Shape(Vector2 p);
 
         static Texture2D DrawShape(int size, Shape shape)
         {
@@ -113,7 +109,6 @@ namespace ARGlobe
             return (p - (a + ab * t)).magnitude;
         }
 
-        // toa do texture: goc (0,0) duoi trai, y huong len
         static float IconChevron(Vector2 p)
         {
             const float hw = 2.6f;

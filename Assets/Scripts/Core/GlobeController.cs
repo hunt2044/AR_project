@@ -54,7 +54,6 @@ namespace ARGlobe
             frame = Rect.MinMaxRect(frame.xMin + margin, frame.yMin + margin,
                 frame.xMax - margin, frame.yMax - margin);
 
-            // Giữ độ sâu của marker, chỉ dời tâm quả cầu trong mặt phẳng màn hình.
             float depth = cam.WorldToScreenPoint(globe.position).z;
             if (depth <= cam.nearClipPlane) return;
             Vector3 center = cam.ScreenToWorldPoint(new Vector3(frame.center.x, frame.center.y, depth));
@@ -64,7 +63,6 @@ namespace ARGlobe
             float radius = view.RadiusAtUnitScale;
             if (radius <= 0f) return;
 
-            // Chỉ giới hạn khi tự căn quốc gia. Zoom tay vẫn dùng giới hạn của cử chỉ.
             if (country) zoomLimit = Mathf.Min(zoomLimit, CountryZoomLimit);
             float scale = FitScale(cam, frame, center, globeRotation, radius,
                 country ? CountryContextAngle : MinimumFocusAngle,
@@ -84,7 +82,6 @@ namespace ARGlobe
             float zoomLimit)
         {
             Rect viewport = cam.pixelRect;
-            // Khoảng cách có dấu tới bốn mép, trong tọa độ clip đồng nhất.
             Vector4 edges = new Vector4(
                 1f - 2f * (frame.xMin - viewport.xMin) / viewport.width,
                 2f * (frame.xMax - viewport.xMin) / viewport.width - 1f,
@@ -106,7 +103,6 @@ namespace ARGlobe
             if (tappedDirection != Vector3.zero)
                 scale = FitPoint(scale, tappedDirection, projectOffset, edges, centerEdges);
 
-            // Với điểm đô thị hoặc quốc gia rất nhỏ, giữ lại một phần bản đồ xung quanh.
             Vector3 east = Vector3.Cross(Vector3.up, direction).normalized;
             if (east == Vector3.zero) east = Vector3.right;
             Vector3 north = Vector3.Cross(direction, east);
@@ -116,7 +112,6 @@ namespace ARGlobe
             scale = FitPoint(scale, (direction + north * spread).normalized, projectOffset, edges, centerEdges);
             scale = FitPoint(scale, (direction - north * spread).normalized, projectOffset, edges, centerEdges);
 
-            // Hạn chế các mảng đất lớn bị cuộn ra sau chân trời khi camera ở gần.
             if (!cam.orthographic)
             {
                 float toCamera = Vector3.Distance(cam.transform.position, center);
@@ -193,7 +188,6 @@ namespace ARGlobe
                 if (view.globe == null || (!returning && !view.CanInteract)) break;
                 elapsed += Time.unscaledDeltaTime;
                 float progress = Mathf.Clamp01(elapsed / duration);
-                // The return starts and finishes with zero velocity and acceleration.
                 float t = returning
                     ? progress * progress * progress * (progress * (6f * progress - 15f) + 10f)
                     : Mathf.SmoothStep(0f, 1f, progress);

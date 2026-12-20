@@ -13,6 +13,7 @@ namespace ARGlobe
         public float radius = 0.5f;
         [Tooltip("Extra longitude adjustment. Keep 0 when using an unshifted equirectangular map.")]
         public float lonOffsetDeg = 0f;
+        [SerializeField] MeshRenderer shadowReceiver;
         [Range(0f, 1f), Tooltip("Độ đậm của bóng trên marker. Đặt 0 để tắt bóng.")]
         public float shadowOpacity = 0.42f;
 
@@ -42,9 +43,8 @@ namespace ARGlobe
         bool _aimedSun;
         float _previousShadowDistance;
         bool _enabledSoftShadows;
-        MeshRenderer _shadow;
-        Mesh _receiverMesh;
-        Material _receiverMaterial;
+        MaterialPropertyBlock _shadowProperties;
+        float _shadowHalfSize;
 
         internal bool CanInteract
         {
@@ -76,58 +76,45 @@ namespace ARGlobe
             ClearPalette();
             Apply();
             SetHighlight(-1);
-            var smoother = GetComponentInParent<ARTrackingSmoother>();
-            Transform plane = smoother != null ? smoother.transform : _observer != null ? _observer.transform : null;
-            if (plane != null) CreateShadow(plane, RenderSettings.sun);
+            InitializeShadow(RenderSettings.sun);
         }
 
-        void CreateShadow(Transform plane, Light sun)
+        void InitializeShadow(Light sun)
         {
+            if (shadowReceiver == null) return;
+            shadowReceiver.enabled = false;
             if (sun == null || sun.type != LightType.Directional) return;
-            Shader shader = Resources.Load<Shader>("GlobeShadow");
-            if (shader == null || !shader.isSupported)
+
+            var material = shadowReceiver.sharedMaterial;
+            _shadowHalfSize = shadowReceiver.localBounds.extents.x;
+            if (shadowReceiver.transform.parent == null || _shadowHalfSize <= 0f ||
+                material == null || material.shader == null || !material.shader.isSupported ||
+                !material.HasProperty(ShadowOpacityId))
             {
-                Debug.LogWarning("GlobeView: không thể tải shader nhận bóng trên marker.", this);
+                Debug.LogWarning("GlobeView: mặt nhận bóng chưa được cấu hình đúng.", this);
                 return;
             }
 
             _sun = sun;
             _initialSunRotation = sun.transform.rotation;
-            _receiverMaterial = new Material(shader);
-            _receiverMesh = new Mesh
-            {
-                name = "Globe shadow receiver",
-                vertices = new[] { new Vector3(-1, 0, -1), new Vector3(-1, 0, 1),
-                    new Vector3(1, 0, 1), new Vector3(1, 0, -1) },
-                normals = new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up },
-                triangles = new[] { 0, 1, 2, 0, 2, 3 }
-            };
-            _receiverMesh.UploadMeshData(true);
-            var obj = new GameObject("GlobeShadow") { layer = globe.gameObject.layer };
-            obj.transform.SetParent(plane, false);
-            obj.AddComponent<MeshFilter>().sharedMesh = _receiverMesh;
-            _shadow = obj.AddComponent<MeshRenderer>();
-            _shadow.sharedMaterial = _receiverMaterial;
-            _shadow.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            _shadow.receiveShadows = true;
-            _shadow.enabled = false;
+            _shadowProperties = new MaterialPropertyBlock();
         }
 
         void UpdateShadow(bool visible, Camera camera)
         {
-            if (_shadow == null) return;
+            if (shadowReceiver == null) return;
             bool lit = visible && camera != null && _sun != null && _sun.isActiveAndEnabled;
-            _shadow.enabled = lit && shadowOpacity > 0f && _sun.intensity > 0f &&
+            shadowReceiver.enabled = lit && shadowOpacity > 0f && _sun.intensity > 0f &&
                 _sun.shadows != LightShadows.None && _sun.shadowStrength > 0f &&
                 QualitySettings.shadows != ShadowQuality.Disable;
-            SetMarkerShadowQuality(_shadow.enabled);
+            SetMarkerShadowQuality(shadowReceiver.enabled);
             if (!lit)
             {
                 RestoreSun();
                 return;
             }
 
-            Transform plane = _shadow.transform.parent;
+            Transform plane = shadowReceiver.transform.parent;
             Vector3 up = plane.up;
             Vector3 toLight = up;
             if (lightSlant > 0f)
@@ -137,16 +124,18 @@ namespace ARGlobe
             }
             _sun.transform.rotation = Quaternion.FromToRotation(Vector3.forward, -toLight);
             _aimedSun = true;
-            if (!_shadow.enabled) return;
+            if (!shadowReceiver.enabled) return;
 
             Vector3 center = globe.transform.position;
             float r = radius * Mathf.Abs(globe.transform.lossyScale.x);
             float height = Vector3.Dot(center - plane.position, up);
             float incidence = Vector3.Dot(toLight, up);
-            _shadow.transform.position = center - (height / incidence) * toLight + 0.0005f * up;
+            shadowReceiver.transform.position = center - (height / incidence) * toLight + 0.0005f * up;
             float extent = 1.5f * r / (incidence * Mathf.Max(0.0001f, Mathf.Abs(plane.lossyScale.x)));
-            _shadow.transform.localScale = new Vector3(extent, 1f, extent);
-            _receiverMaterial.SetFloat(ShadowOpacityId, shadowOpacity);
+            float scale = extent / _shadowHalfSize;
+            shadowReceiver.transform.localScale = new Vector3(scale, 1f, scale);
+            _shadowProperties.SetFloat(ShadowOpacityId, shadowOpacity);
+            shadowReceiver.SetPropertyBlock(_shadowProperties);
         }
 
         void SetMarkerShadowQuality(bool active)
@@ -182,7 +171,7 @@ namespace ARGlobe
 
         void OnDisable()
         {
-            if (_shadow != null) _shadow.enabled = false;
+            if (shadowReceiver != null) shadowReceiver.enabled = false;
             SetMarkerShadowQuality(false);
             RestoreSun();
         }
@@ -359,9 +348,6 @@ namespace ARGlobe
 
         void OnDestroy()
         {
-            if (_shadow != null) Destroy(_shadow.gameObject);
-            if (_receiverMesh != null) Destroy(_receiverMesh);
-            if (_receiverMaterial != null) Destroy(_receiverMaterial);
             if (_palette != null) Destroy(_palette);
             if (_mat != null) Destroy(_mat);
         }

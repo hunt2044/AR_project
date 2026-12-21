@@ -27,8 +27,7 @@ namespace ARGlobe
         Pose _offset;
         ObserverBehaviour _observer;
         Transform _filterSpace;
-        Pose _filteredPose;
-        bool _initialized;
+        Pose? _filteredPose;
 
         void Awake()
         {
@@ -42,17 +41,15 @@ namespace ARGlobe
                 return;
             }
 
-            _offset = new Pose(trackingTarget.InverseTransformPoint(transform.position),
-                Quaternion.Inverse(trackingTarget.rotation) * transform.rotation);
+            _offset = RelativeTo(trackingTarget, new Pose(transform.position, transform.rotation));
             _observer = trackingTarget.GetComponent<ObserverBehaviour>();
         }
 
-        internal static bool IsTracked(ObserverBehaviour observer)
-        {
-            if (observer == null) return true;
-            var status = observer.TargetStatus.Status;
-            return observer.isActiveAndEnabled && (status == Status.TRACKED || status == Status.EXTENDED_TRACKED);
-        }
+        internal static bool IsTracked(ObserverBehaviour observer) =>
+            observer == null || (observer.isActiveAndEnabled && observer.TargetStatus.Status == Status.TRACKED);
+
+        static Pose RelativeTo(Transform space, Pose pose) =>
+            new Pose(space.InverseTransformPoint(pose.position), Quaternion.Inverse(space.rotation) * pose.rotation);
 
         void OnEnable() => ResetSmoothing();
 
@@ -73,35 +70,24 @@ namespace ARGlobe
                 ResetSmoothing();
             }
 
-            Vector3 position = trackingTarget.TransformPoint(_offset.position);
-            Quaternion rotation = trackingTarget.rotation * _offset.rotation;
-            if (space != null)
-            {
-                position = space.InverseTransformPoint(position);
-                rotation = Quaternion.Inverse(space.rotation) * rotation;
-            }
-
-            Pose pose = FilterPose(new Pose(position, rotation), Time.unscaledDeltaTime);
-            transform.SetPositionAndRotation(space != null ? space.TransformPoint(pose.position) : pose.position,
-                space != null ? space.rotation * pose.rotation : pose.rotation);
+            Pose sample = _offset.GetTransformedBy(trackingTarget);
+            if (space != null) sample = RelativeTo(space, sample);
+            var filtered = FilterPose(sample, Time.unscaledDeltaTime);
+            _filteredPose = filtered;
+            Pose world = space != null ? filtered.GetTransformedBy(space) : filtered;
+            transform.SetPositionAndRotation(world.position, world.rotation);
         }
 
         Pose FilterPose(Pose sample, float deltaTime)
         {
-            if (!_initialized)
-            {
-                _filteredPose = sample;
-                _initialized = true;
-                return sample;
-            }
-
-            float distance = Vector3.Distance(_filteredPose.position, sample.position);
-            float angle = Quaternion.Angle(_filteredPose.rotation, sample.rotation);
+            if (!_filteredPose.HasValue) return sample;
+            Pose previous = _filteredPose.Value;
+            float distance = Vector3.Distance(previous.position, sample.position);
+            float angle = Quaternion.Angle(previous.rotation, sample.rotation);
             float positionWeight = Weight(positionSharpness, distance, SmallPositionError, LargePositionError, deltaTime);
             float rotationWeight = Weight(rotationSharpness, angle, SmallAngleError, LargeAngleError, deltaTime);
-            _filteredPose = new Pose(Vector3.Lerp(_filteredPose.position, sample.position, positionWeight),
-                Quaternion.Slerp(_filteredPose.rotation, sample.rotation, rotationWeight));
-            return _filteredPose;
+            return new Pose(Vector3.Lerp(previous.position, sample.position, positionWeight),
+                Quaternion.Slerp(previous.rotation, sample.rotation, rotationWeight));
         }
 
         static float Weight(float sharpness, float error, float smallError, float largeError, float deltaTime)
@@ -111,6 +97,6 @@ namespace ARGlobe
             return 1f - Mathf.Exp(-response * deltaTime);
         }
 
-        public void ResetSmoothing() => _initialized = false;
+        public void ResetSmoothing() => _filteredPose = null;
     }
 }

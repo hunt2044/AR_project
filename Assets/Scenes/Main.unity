@@ -1741,8 +1741,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 886328de6a5c14cbb85854fdf1a5085b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: VuforiaScripts::DefaultObserverEventHandler
-  StatusFilter: 1
-  UsePoseSmoothing: 1
+  StatusFilter: 0
+  UsePoseSmoothing: 0
   AnimationCurve:
     serializedVersion: 2
     m_Curve:
@@ -2543,7 +2543,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e6dae7a91981e412ab2330d7bf419df5, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ARGlobe.ARGestureController
-  rotationSpeed: 0.5
+  rotationSpeed: 0.4
   zoomSpeed: 0.0025
   minScale: 0.5
   maxScale: 4

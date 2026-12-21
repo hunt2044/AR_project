@@ -5,11 +5,25 @@ using UnityEngine.UI;
 
 namespace ARGlobe
 {
-    [Serializable]
-    public class InfoStat
+    public readonly struct InfoStat
     {
-        public string label, value, unit;
-        public InfoStat(string label, string value, string unit) { this.label = label; this.value = value; this.unit = unit; }
+        public readonly string label, value, unit;
+
+        public InfoStat(string label, string value, string unit = "")
+        {
+            this.label = label;
+            this.value = value;
+            this.unit = unit;
+        }
+    }
+
+    public sealed class CardData
+    {
+        public string title, subtitle, note;
+        public Color? color;
+        public IReadOnlyList<InfoStat> stats;
+        public IReadOnlyList<CityRef> nearby;
+        public List<LegendItem> items;
     }
 
     [RequireComponent(typeof(Canvas))]
@@ -74,17 +88,14 @@ namespace ARGlobe
         internal bool SearchOpen => _ui.searchPanel.gameObject.activeSelf;
 
         Layout _ui;
+        Layout ScreenLayout => Screen.height >= Screen.width ? _portraitLayout : _landscapeLayout;
         bool Portrait => _ui == _portraitLayout;
         RectTransform Rows => (RectTransform)_ui.rowsGrid.transform;
         RectTransform Stats => (RectTransform)_ui.statsLayout.transform;
         readonly Vector3[] _panelCorners = new Vector3[4];
 
         bool _trackingFound;
-        bool _infoMode;
-        string _infoTitle = "", _infoSubtitle = "", _infoBody = "";
-        Color? _infoColor;
-        IReadOnlyList<InfoStat> _infoStats;
-        IReadOnlyList<CityRef> _nearby;
+        CardData _info;
         Rect _lastSafe;
         Vector2Int _lastScreen;
         readonly List<GlobeSearch.Result> _matches = new();
@@ -95,7 +106,7 @@ namespace ARGlobe
 
         void Awake()
         {
-            _ui = Screen.height >= Screen.width ? _portraitLayout : _landscapeLayout;
+            _ui = ScreenLayout;
             Bind(_portraitLayout);
             Bind(_landscapeLayout);
         }
@@ -158,16 +169,9 @@ namespace ARGlobe
             }
         }
 
-        public void ShowInfo(string title, string subtitle, IReadOnlyList<InfoStat> stats, string body,
-            Color? color = null, IReadOnlyList<CityRef> nearby = null)
+        public void ShowInfo(CardData info)
         {
-            _infoMode = true;
-            _infoTitle = title ?? "";
-            _infoSubtitle = subtitle ?? "";
-            _infoBody = body ?? "";
-            _infoColor = color;
-            _nearby = nearby;
-            _infoStats = stats;
+            _info = info;
             RefreshCard();
         }
 
@@ -175,30 +179,24 @@ namespace ARGlobe
         {
             if (updateLayout) Canvas.ForceUpdateCanvases();
             Rect available = Screen.safeArea;
-            float panelTop = Mathf.Max(PanelTop(_ui.card), PanelTop(_ui.sheet));
-            available.yMin = Mathf.Clamp(panelTop, available.yMin, available.yMax);
+            float top = Mathf.Max(PanelEdge(_ui.card, 1), PanelEdge(_ui.sheet, 1));
+            available.yMin = Mathf.Clamp(top, available.yMin, available.yMax);
             if (_ui.searchButton.gameObject.activeInHierarchy)
-            {
-                _ui.searchButton.GetWorldCorners(_panelCorners);
-                float searchBottom = RectTransformUtility.WorldToScreenPoint(null, _panelCorners[0]).y;
-                available.yMax = Mathf.Clamp(searchBottom, available.yMin, available.yMax);
-            }
+                available.yMax = Mathf.Clamp(PanelEdge(_ui.searchButton, 0), available.yMin, available.yMax);
             return available;
         }
 
-        float PanelTop(RectTransform panel)
+        float PanelEdge(RectTransform panel, int corner)
         {
             if (!panel.gameObject.activeInHierarchy) return 0f;
             panel.GetWorldCorners(_panelCorners);
-            return RectTransformUtility.WorldToScreenPoint(null, _panelCorners[1]).y;
+            return RectTransformUtility.WorldToScreenPoint(null, _panelCorners[corner]).y;
         }
 
         public void CloseInfo()
         {
-            if (!_infoMode) return;
-            _infoMode = false;
-            _nearby = null;
-            _infoStats = null;
+            if (_info == null) return;
+            _info = null;
             RefreshCard();
             InfoClosed?.Invoke();
         }
@@ -225,13 +223,13 @@ namespace ARGlobe
         void OnViewChanged(ObservationView v)
         {
             SyncDropdown(v.id);
-            if (_infoMode) CloseInfo();
+            if (_info != null) CloseInfo();
             else RefreshCard();
         }
 
         void OnLegendChanged()
         {
-            if (!_infoMode) RefreshCard();
+            if (_info == null) RefreshCard();
         }
 
         void PopulateDropdown(Dropdown dropdown)
@@ -260,8 +258,7 @@ namespace ARGlobe
 
             _root.anchorMin = _lastSafe.min / (Vector2)_lastScreen;
             _root.anchorMax = _lastSafe.max / (Vector2)_lastScreen;
-            var next = Screen.height >= Screen.width ? _portraitLayout : _landscapeLayout;
-            if (next != _ui) SwitchLayout(next);
+            if (ScreenLayout != _ui) SwitchLayout(ScreenLayout);
 
             _rowHeight = _ui.searchRows[0].rect.rect.height;
             _ui.hint.gameObject.SetActive(!_trackingFound && !SearchOpen);
@@ -279,58 +276,46 @@ namespace ARGlobe
             var old = _ui;
             old.root.gameObject.SetActive(false);
             _ui = next;
-            _ui.searchPanel.gameObject.SetActive(searching);
-            _ui.searchButton.gameObject.SetActive(!searching);
-            _ui.sheet.gameObject.SetActive(!searching);
-            _ui.card.gameObject.SetActive(false);
+            SetSearching(searching);
             _ui.root.gameObject.SetActive(true);
             if (!searching) return;
 
-            _cancelRequested = false;
             _ui.query.SetTextWithoutNotify(old.query.text);
             _ui.message.text = old.message.text;
-            if (typing)
-            {
-                _ui.query.Select();
-                _ui.query.ActivateInputField();
-            }
+            if (typing) FocusQuery();
         }
 
         void RefreshCard()
         {
             if (SearchOpen) return;
-            var legend = _infoMode ? null : layerManager.GetLegend();
-            bool hasRows = legend != null && legend.items.Count > 0;
-            bool hasStats = _infoStats?.Count > 0;
-            string note = _infoMode ? _infoBody : legend.note;
-            string subtitle = _infoMode ? _infoSubtitle : hasRows ? "Chú giải" : "";
-            bool show = _infoMode || hasRows || !string.IsNullOrEmpty(note);
+            var data = _info ?? layerManager.GetLegend();
+            bool hasRows = data.items?.Count > 0;
+            bool hasStats = data.stats?.Count > 0;
+            bool show = _info != null || hasRows || !string.IsNullOrEmpty(data.note);
             _ui.card.gameObject.SetActive(show);
             if (!show) return;
 
-            _ui.title.text = _infoMode ? _infoTitle : legend.title;
-            bool showSwatch = _infoMode && _infoColor.HasValue;
-            _ui.titleSwatch.transform.parent.gameObject.SetActive(showSwatch);
-            if (showSwatch) _ui.titleSwatch.color = _infoColor.Value;
-            _ui.subtitle.text = Upper(subtitle);
-            _ui.subtitle.gameObject.SetActive(!string.IsNullOrEmpty(subtitle));
-            _ui.close.transform.parent.gameObject.SetActive(_infoMode);
+            _ui.title.text = data.title;
+            _ui.titleSwatch.transform.parent.gameObject.SetActive(data.color.HasValue);
+            if (data.color.HasValue) _ui.titleSwatch.color = data.color.Value;
+            _ui.subtitle.text = hasRows ? "CHÚ GIẢI" : Upper(data.subtitle);
+            _ui.subtitle.gameObject.SetActive(_ui.subtitle.text.Length > 0);
+            _ui.close.transform.parent.gameObject.SetActive(_info != null);
 
             Rows.gameObject.SetActive(hasRows);
             ClearChildren(Rows);
             if (hasRows)
-                foreach (var item in legend.items)
+                foreach (var item in data.items)
                     CreateLegendRow(item, layerManager.CurrentView.fill == LayerManager.CityTint);
 
             Stats.gameObject.SetActive(hasStats);
             ClearChildren(Stats);
-            if (hasStats) BuildStats();
-            if (hasStats && _nearby?.Count > 0) BuildNearbyCities();
+            if (hasStats) BuildStats(data.stats);
+            if (hasStats && data.nearby?.Count > 0) BuildNearbyCities(data.nearby);
 
-            _ui.note.text = note;
-            _ui.note.color = _infoMode ? _ui.title.color : _ui.subtitle.color;
-            _ui.note.gameObject.SetActive(!string.IsNullOrEmpty(note));
-
+            _ui.note.text = data.note;
+            _ui.note.color = _info != null ? _ui.title.color : _ui.subtitle.color;
+            _ui.note.gameObject.SetActive(!string.IsNullOrEmpty(data.note));
             LayoutCard();
         }
 
@@ -380,72 +365,71 @@ namespace ARGlobe
             row.GetComponentInChildren<Text>().text = item.label;
         }
 
-        void BuildNearbyCities()
+        void BuildNearbyCities(IReadOnlyList<CityRef> nearby)
         {
             Instantiate(_ui.nearbyTitle, Stats);
-            foreach (var marker in _nearby)
+            foreach (var marker in nearby)
             {
                 if (marker == null) continue;
                 var button = Instantiate(_ui.nearbyTemplate, Stats);
                 button.onClick.AddListener(() => NearbyCitySelected?.Invoke(marker));
-                var label = button.GetComponentInChildren<Text>();
-                label.text = marker.city.DisplayName;
+                button.GetComponentInChildren<Text>().text = marker.city.DisplayName;
             }
         }
 
-        void BuildStats()
+        void BuildStats(IReadOnlyList<InfoStat> stats)
         {
             float availableWidth = _ui.scrollRect.viewport.rect.width;
             float cellWidth = ((RectTransform)_ui.statCell.transform).rect.width;
             int columns = Mathf.Clamp(Mathf.FloorToInt(availableWidth / cellWidth), 1, Portrait ? 2 : 3);
             HorizontalLayoutGroup row = null;
-            for (int i = 0; i < _infoStats.Count; i++)
+            for (int i = 0; i < stats.Count; i++)
             {
                 if (i % columns == 0) row = Instantiate(_ui.statRow, Stats);
                 else Instantiate(_ui.divider, row.transform);
-                AddStat(row.transform, _infoStats[i]);
+                AddStat(row.transform, stats[i]);
             }
         }
 
         void AddStat(Transform row, InfoStat stat)
         {
-            var cell = Instantiate(_ui.statCell, row);
+            var cell = Instantiate(_ui.statCell, row).transform;
+            Instantiate(_ui.statLabel, cell).text = Upper(stat.label);
+            Instantiate(_ui.statValue, cell).text = (stat.value ?? "").Replace(' ', '\u00a0');
+            if (!string.IsNullOrEmpty(stat.unit)) Instantiate(_ui.statUnit, cell).text = stat.unit;
+        }
 
-            var label = Instantiate(_ui.statLabel, cell.transform);
-            label.text = Upper(stat.label);
+        void SetSearching(bool open)
+        {
+            _cancelRequested = false;
+            _ui.searchPanel.gameObject.SetActive(open);
+            _ui.searchButton.gameObject.SetActive(!open);
+            _ui.sheet.gameObject.SetActive(!open);
+            _ui.hint.gameObject.SetActive(!open && !_trackingFound);
+            _ui.card.gameObject.SetActive(false);
+            if (open) CityLabels.gameObject.SetActive(false);
+        }
 
-            var value = Instantiate(_ui.statValue, cell.transform);
-            value.text = (stat.value ?? "").Replace(' ', '\u00a0');
-
-            if (string.IsNullOrEmpty(stat.unit)) return;
-            var unit = Instantiate(_ui.statUnit, cell.transform);
-            unit.text = stat.unit;
+        void FocusQuery()
+        {
+            _ui.query.Select();
+            _ui.query.ActivateInputField();
         }
 
         void OpenSearch()
         {
-            _cancelRequested = false;
             _search ??= new GlobeSearch();
-            _ui.searchButton.gameObject.SetActive(false);
-            _ui.hint.gameObject.SetActive(false);
-            _ui.card.gameObject.SetActive(false);
-            _ui.sheet.gameObject.SetActive(false);
-            CityLabels.gameObject.SetActive(false);
-            _ui.searchPanel.gameObject.SetActive(true);
+            SetSearching(true);
             _ui.query.SetTextWithoutNotify("");
             FindPlaces("");
-            _ui.query.Select();
-            _ui.query.ActivateInputField();
+            FocusQuery();
         }
 
         internal void CloseSearch()
         {
             _waiting = null;
             _ui.query.DeactivateInputField();
-            _ui.searchPanel.gameObject.SetActive(false);
-            _ui.searchButton.gameObject.SetActive(true);
-            _ui.hint.gameObject.SetActive(!_trackingFound);
-            _ui.sheet.gameObject.SetActive(true);
+            SetSearching(false);
             RefreshCard();
         }
 
@@ -457,9 +441,10 @@ namespace ARGlobe
 
         void TryOpen(GlobeSearch.Result item)
         {
-            if (layerManager.view.CanInteract && SearchSelected?.Invoke(item) == true) return;
+            bool ready = layerManager.view.CanInteract;
+            if (ready && SearchSelected?.Invoke(item) == true) return;
             _ui.query.DeactivateInputField();
-            _waiting = layerManager.view.CanInteract ? null : item;
+            _waiting = ready ? null : item;
             _ui.message.text = _waiting == null ? "Không thể mở kết quả này."
                 : "Hướng camera vào thẻ để xem " + item.title;
             ResizeResults();
@@ -468,17 +453,9 @@ namespace ARGlobe
         void UpdateSearch()
         {
             if (!SearchOpen) return;
-            if (Input.GetKeyDown(KeyCode.Escape) || _cancelRequested)
-            {
-                CloseSearch();
-                return;
-            }
-            if (_waiting != null && layerManager.view.CanInteract)
-            {
-                TryOpen(_waiting);
-                return;
-            }
-            if (_keyboardHeight != TouchScreenKeyboard.area.yMax) ResizeResults();
+            if (Input.GetKeyDown(KeyCode.Escape) || _cancelRequested) CloseSearch();
+            else if (_waiting != null && layerManager.view.CanInteract) TryOpen(_waiting);
+            else if (_keyboardHeight != TouchScreenKeyboard.area.yMax) ResizeResults();
         }
 
         void FindPlaces(string query)
@@ -502,7 +479,8 @@ namespace ARGlobe
             results.viewport.gameObject.SetActive(!message);
             float keyboard = Mathf.Max(0f, _keyboardHeight - _lastSafe.yMin) * _root.rect.height / _lastSafe.height;
             float available = _root.rect.height + list.anchoredPosition.y - keyboard + _ui.searchButton.anchoredPosition.y;
-            float height = Mathf.Min(Mathf.Max(_rowHeight, available), Mathf.Min(_ui.searchRows.Length - 1, count) * _rowHeight);
+            int visibleRows = Mathf.Min(_ui.searchRows.Length - 1, count);
+            float height = Mathf.Min(Mathf.Max(_rowHeight, available), visibleRows * _rowHeight);
             list.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
             results.content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, count * _rowHeight);
             results.content.anchoredPosition = Vector2.zero;
@@ -521,8 +499,9 @@ namespace ARGlobe
                 row.rect.gameObject.SetActive(index < _matches.Count);
                 if (index >= _matches.Count) continue;
                 row.index = index;
-                row.title.text = _matches[index].title;
-                row.detail.text = _matches[index].detail;
+                var result = _matches[index];
+                row.title.text = result.title;
+                row.detail.text = result.detail;
                 row.rect.anchoredPosition = new Vector2(row.rect.anchoredPosition.x, -index * _rowHeight);
             }
         }

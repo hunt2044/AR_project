@@ -17,7 +17,8 @@ namespace ARGlobe
         const float CountryZoomLimit = 2f;
         const float CountryContextAngle = 20f;
 
-        Coroutine _running;
+        internal Camera ViewCamera => arCamera != null ? arCamera : Camera.main;
+
         GlobePose? _overview;
         GlobePose? _returnTarget;
 
@@ -25,20 +26,20 @@ namespace ARGlobe
         {
             public readonly Vector3 position;
             public readonly Quaternion rotation;
-            public readonly Vector3 scale;
+            public readonly float zoom;
 
-            public GlobePose(Vector3 position, Quaternion rotation, Vector3 scale)
+            public GlobePose(Vector3 position, Quaternion rotation, float zoom)
             {
                 this.position = position;
                 this.rotation = rotation;
-                this.scale = scale;
+                this.zoom = zoom;
             }
         }
 
         internal void FocusSelection(Vector3 direction, IReadOnlyList<Vector3> footprint,
             Vector3 tappedDirection, Rect available, float zoomLimit, bool country)
         {
-            var cam = arCamera != null ? arCamera : Camera.main;
+            var cam = ViewCamera;
             if (cam == null || globeRoot == null || view == null || !view.CanInteract || direction == Vector3.zero) return;
 
             Transform globe = view.globe.transform;
@@ -56,9 +57,7 @@ namespace ARGlobe
             float depth = cam.WorldToScreenPoint(globe.position).z;
             if (depth <= cam.nearClipPlane) return;
             Vector3 center = cam.ScreenToWorldPoint(new Vector3(frame.center.x, frame.center.y, depth));
-            Vector3 towardCamera = TowardCamera(cam, center);
-            Quaternion aim = FacingDelta(cam, globe, direction, towardCamera);
-            Quaternion globeRotation = aim * globe.rotation;
+            Quaternion globeRotation = FacingRotation(cam, globe, direction, center);
             float radius = view.RadiusAtUnitScale;
             if (radius <= 0f) return;
 
@@ -71,7 +70,7 @@ namespace ARGlobe
             Transform anchor = globeRoot.parent;
             Vector3 rootPosition = center - (globe.position - globeRoot.position);
             var pose = new GlobePose(anchor != null ? anchor.InverseTransformPoint(rootPosition) : rootPosition,
-                Quaternion.Inverse(globeRoot.rotation) * globeRotation, Vector3.one * scale);
+                Quaternion.Inverse(globeRoot.rotation) * globeRotation, scale);
             _overview ??= _returnTarget ?? ReadPose();
             MoveTo(pose, FocusDuration, returning: false);
         }
@@ -132,45 +131,41 @@ namespace ARGlobe
         static Plane Side(Ray from, Ray to) =>
             new Plane(from.origin, from.GetPoint(1f), to.GetPoint(1f));
 
-        static Vector3 TowardCamera(Camera cam, Vector3 center)
+        static Quaternion FacingRotation(Camera cam, Transform globe, Vector3 localDirection, Vector3 center)
         {
-            return cam.orthographic ? -cam.transform.forward : (cam.transform.position - center).normalized;
-        }
-
-        static Quaternion FacingDelta(Camera cam, Transform globe, Vector3 localDirection, Vector3 towardCamera)
-        {
+            Vector3 towardCamera = cam.orthographic ? -cam.transform.forward : (cam.transform.position - center).normalized;
             Quaternion aim = Quaternion.FromToRotation(globe.TransformDirection(localDirection), towardCamera);
             Vector3 north = Vector3.ProjectOnPlane(aim * globe.up, towardCamera);
             Vector3 screenUp = Vector3.ProjectOnPlane(cam.transform.up, towardCamera);
             if (north.sqrMagnitude > 0.000001f && screenUp.sqrMagnitude > 0.000001f)
                 aim = Quaternion.AngleAxis(Vector3.SignedAngle(north, screenUp, towardCamera), towardCamera) * aim;
-            return aim;
+            return aim * globe.rotation;
         }
 
         GlobePose ReadPose()
         {
             var globe = view.globe.transform;
-            return new GlobePose(globeRoot.localPosition, globe.localRotation, globe.localScale);
+            return new GlobePose(globeRoot.localPosition, globe.localRotation, view.Zoom);
         }
 
         void ApplyPose(GlobePose pose)
         {
-            var globe = view.globe.transform;
             globeRoot.localPosition = pose.position;
-            globe.localRotation = pose.rotation;
-            globe.localScale = pose.scale;
+            view.globe.transform.localRotation = pose.rotation;
+            view.Zoom = pose.zoom;
         }
 
         void MoveTo(GlobePose target, float duration, bool returning)
         {
-            StopMotion();
-            if (duration <= 0f)
-                ApplyPose(target);
-            else if (isActiveAndEnabled)
+            StopAllCoroutines();
+            _returnTarget = null;
+            if (duration <= 0f || !isActiveAndEnabled)
             {
-                if (returning) _returnTarget = target;
-                _running = StartCoroutine(Animate(ReadPose(), target, duration, returning));
+                ApplyPose(target);
+                return;
             }
+            if (returning) _returnTarget = target;
+            StartCoroutine(Animate(ReadPose(), target, duration, returning));
         }
 
         IEnumerator Animate(GlobePose from, GlobePose to, float duration, bool returning)
@@ -191,23 +186,15 @@ namespace ARGlobe
                     ? progress * progress * progress * (progress * (6f * progress - 15f) + 10f)
                     : Mathf.SmoothStep(0f, 1f, progress);
                 ApplyPose(new GlobePose(Vector3.Lerp(from.position, to.position, t),
-                    Quaternion.Slerp(from.rotation, to.rotation, t), Vector3.Lerp(from.scale, to.scale, t)));
+                    Quaternion.Slerp(from.rotation, to.rotation, t), Mathf.Lerp(from.zoom, to.zoom, t)));
             }
-            _running = null;
             _returnTarget = null;
         }
 
         internal void CancelMotion()
         {
-            var target = _returnTarget;
-            StopMotion();
-            if (target.HasValue) ApplyPose(target.Value);
-        }
-
-        void StopMotion()
-        {
-            if (_running != null) StopCoroutine(_running);
-            _running = null;
+            StopAllCoroutines();
+            if (_returnTarget.HasValue) ApplyPose(_returnTarget.Value);
             _returnTarget = null;
         }
 
@@ -224,7 +211,8 @@ namespace ARGlobe
         {
             GlobePose? target = _overview ?? _returnTarget;
             _overview = null;
-            StopMotion();
+            StopAllCoroutines();
+            _returnTarget = null;
             if (target.HasValue && globeRoot != null && view != null && view.globe != null)
                 ApplyPose(target.Value);
         }

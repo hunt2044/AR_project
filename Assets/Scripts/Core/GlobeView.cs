@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace ARGlobe
@@ -14,6 +13,7 @@ namespace ARGlobe
         public float lonOffsetDeg = 0f;
         [SerializeField] MeshRenderer shadowReceiver;
         const float MarkerShadowDistance = 3f;
+        const float ZoomRecoveryTime = 0.25f;
         static readonly int PaletteId = Shader.PropertyToID("_Palette");
         static readonly int HighlightId = Shader.PropertyToID("_Highlight");
         static readonly int ContinentsId = Shader.PropertyToID("_ContinentsOn");
@@ -30,12 +30,15 @@ namespace ARGlobe
         Vector3 _eastMeridian;
         Vuforia.ObserverBehaviour _observer;
         ARGestureController _gestures;
+        float _zoomBeforeClip;
+        float _recoverUntil;
         float _previousShadowDistance;
         bool _enabledSoftShadows;
         bool _shadowActive;
 
         internal bool IsVisible => globe != null && globe.enabled && globe.gameObject.activeInHierarchy;
-        internal bool CanInteract => IsVisible && ARTrackingSmoother.IsTracked(_observer);
+        bool Tracked => IsVisible && ARTrackingSmoother.IsTracked(_observer);
+        internal bool CanInteract => Tracked && _zoomBeforeClip == 0f;
 
         void Awake()
         {
@@ -88,7 +91,12 @@ namespace ARGlobe
 
         void OnDisable() => SetShadowVisible(false);
 
-        public void ClearPalette() => Array.Clear(_colors, 0, _colors.Length);
+        internal void BeginPalette(bool continents)
+        {
+            Array.Clear(_colors, 0, _colors.Length);
+            _mat.SetFloat(ContinentsId, continents ? 1f : 0f);
+            SetHighlight(-1);
+        }
 
         public void SetMapColor(int id, Color color)
         {
@@ -103,14 +111,16 @@ namespace ARGlobe
             _palette.Apply(false);
         }
 
-        public void SetHighlight(int countryId)
-        {
-            _mat.SetFloat(HighlightId, countryId);
-        }
+        public void SetHighlight(int mapId) => _mat.SetFloat(HighlightId, mapId);
 
-        public void ShowContinents(bool on)
+        internal float Zoom
         {
-            _mat.SetFloat(ContinentsId, on ? 1f : 0f);
+            get => _zoomBeforeClip > 0f ? _zoomBeforeClip : globe.transform.localScale.x;
+            set
+            {
+                _zoomBeforeClip = 0f;
+                globe.transform.localScale = Vector3.one * value;
+            }
         }
 
         internal float RadiusAtUnitScale
@@ -124,7 +134,7 @@ namespace ARGlobe
 
         void LateUpdate()
         {
-            bool visible = CanInteract;
+            bool visible = Tracked;
             Camera camera = _gestures != null ? _gestures.ViewCamera : Camera.main;
             if (visible && _gestures != null && camera != null) ClampZoom(camera);
             SetShadowVisible(visible && camera != null);
@@ -133,8 +143,18 @@ namespace ARGlobe
         void ClampZoom(Camera camera)
         {
             float limit = LimitZoomBeforeNearClip(camera, _gestures.maxScale);
-            if (limit > 0f && globe.transform.localScale.x > limit)
-                globe.transform.localScale = Vector3.one * limit;
+            float zoom = Zoom;
+            if (limit < _gestures.minScale && zoom > limit)
+            {
+                _zoomBeforeClip = zoom;
+                _recoverUntil = Time.unscaledTime + ZoomRecoveryTime;
+            }
+            else if (limit >= zoom || Time.unscaledTime >= _recoverUntil)
+                _zoomBeforeClip = 0f;
+
+            float scale = Mathf.Min(zoom, limit);
+            if (globe.transform.localScale.x != scale)
+                globe.transform.localScale = Vector3.one * scale;
         }
 
         internal float LimitZoomBeforeNearClip(Camera camera, float maximum)
@@ -146,7 +166,7 @@ namespace ARGlobe
                 : maximum;
         }
 
-        internal Region FacingRegion(Camera camera, HashSet<string> scope, float minFacing = float.NegativeInfinity)
+        internal Region FacingRegion(Camera camera, ObservationView layer, float minFacing = float.NegativeInfinity)
         {
             Transform sphere = globe.transform;
             Vector3 toCamera = camera.transform.position - sphere.position;
@@ -157,7 +177,7 @@ namespace ARGlobe
             float bestDot = minFacing;
             foreach (var region in DataStore.Regions)
             {
-                if (scope != null && !scope.Contains(region.id)) continue;
+                if (!layer.ContainsRegion(region.id)) continue;
                 float dot = Vector3.Dot(RegionDirection(region), localDirection);
                 if (dot <= bestDot) continue;
                 bestDot = dot;

@@ -195,7 +195,7 @@
    "region": "NorthAmerica",
    "legendTitle": "Đô thị lớn – Bắc Mỹ",
    "sourceRef": "SGK Bài 15 mục b tr.146",
-   "legendNote": "Nhóm “SGK không nêu số dân” chỉ áp dụng cho đô thị trong Bài 15. Các điểm bổ sung được xếp theo dân số tham khảo.",
+   "legendNote": "Các điểm bổ sung được xếp theo dân số tham khảo.",
    "levels": [
     {
      "level": 1,
@@ -224,13 +224,6 @@
      "color": "#2D9CDB",
      "label": "Dưới 5 triệu",
      "radius": 0.008
-    },
-    {
-     "level": 5,
-     "min": -1,
-     "color": "#263238",
-     "label": "SGK không nêu số dân",
-     "radius": 0.009
     }
    ]
   },

@@ -4,7 +4,7 @@ AR Globe là ứng dụng hỗ trợ dạy và học môn Địa lí.
 
 ## Tải ứng dụng
 
-**[Bản phát hành v0.1.0](https://github.com/hunt2044/AR_project/releases/tag/v0.1.0)** · [Tải APK](https://github.com/hunt2044/AR_project/releases/download/v0.1.0/ARGlobe.apk) · [Tải ảnh marker](https://github.com/hunt2044/AR_project/releases/download/v0.1.0/marker.jpg)
+**[Bản phát hành v0.1.1](https://github.com/hunt2044/AR_project/releases/tag/v0.1.1)** · [Tải APK](https://github.com/hunt2044/AR_project/releases/download/v0.1.1/ARGlobe.apk) · [Tải ảnh marker](https://github.com/hunt2044/AR_project/releases/download/v0.1.1/marker.jpg)
 
 Để dùng thử, cài `ARGlobe.apk` trên điện thoại, mở ứng dụng và cấp quyền camera. Hướng camera vào toàn bộ ảnh marker đã in để thấy quả địa cầu. Bạn có thể bỏ qua các bước cài đặt Unity bên dưới.
 

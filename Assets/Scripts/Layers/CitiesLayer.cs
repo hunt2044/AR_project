@@ -5,7 +5,7 @@ using Object = UnityEngine.Object;
 
 namespace ARGlobe
 {
-    public class CitiesLayer : IGlobeLayer, IDisposable
+    internal sealed class CitiesLayer : IDisposable
     {
         const float LabelZoomStart = 1.6f;
         const float LabelZoomOpaque = 1.9f;
@@ -35,34 +35,30 @@ namespace ARGlobe
         Material MatFor(string colorHex)
         {
             if (_mats.TryGetValue(colorHex, out var m)) return m;
-            m = new Material(_dotMaterial);
-            m.color = DataStore.ParseColor(colorHex);
-            _mats[colorHex] = m;
+            m = new Material(_dotMaterial) { color = DataStore.ParseColor(colorHex) };
+            _mats.Add(colorHex, m);
             return m;
         }
 
-        public void Show(LayerContext ctx)
+        public void Show(ObservationView layer)
         {
-            bool useSgk = DataStore.UsesTextbook;
-            bool references = useSgk && ctx.includeReferenceCities;
-            if (useSgk && _root != null && _cachedScope != null
-                && _cachedReferences == references && _cachedScope.SetEquals(ctx.scope))
-            {
-                IsShown = true;
-                SyncVisibility();
-                return;
-            }
+            bool references = DataStore.UsesTextbook && layer.includeReferenceCities;
+            if (_root == null || _cachedScope == null || _cachedReferences != references || !_cachedScope.SetEquals(layer.scope))
+                BuildMarkers(layer, references);
+
+            IsShown = true;
+            SyncVisibility();
+        }
+
+        void BuildMarkers(ObservationView layer, bool references)
+        {
             ClearEntries();
             _root = new GameObject("CitiesLayer");
             _root.SetActive(false);
             _root.transform.SetParent(_view.globe.transform, false);
 
-            foreach (var city in DataStore.Cities)
+            foreach (var (city, level) in DataStore.CitiesFor(layer))
             {
-                if (!ctx.scope.Contains(city.region_sgk)) continue;
-                var level = DataStore.FindCityLevel(city, references);
-                if (level == null) continue;
-
                 var marker = Object.Instantiate(_prefab, _root.transform, false);
                 float scale = references && city.sgk != 1 ? 0.65f : 1.15f;
                 marker.Bind(city, _view.LatLonToLocal(city.lat, city.lon).normalized,
@@ -78,14 +74,11 @@ namespace ARGlobe
                     used.Add(level.level, new LegendItem(DataStore.ParseColor(level.color), level.label));
             }
 
-            _entries.Sort((a, b) => useSgk
+            _entries.Sort((a, b) => DataStore.UsesTextbook
                 ? b.city.DisplayPopulation.CompareTo(a.city.DisplayPopulation)
                 : b.city.population.CompareTo(a.city.population));
-
-            _cachedScope = useSgk ? new HashSet<string>(ctx.scope) : null;
+            _cachedScope = new HashSet<string>(layer.scope);
             _cachedReferences = references;
-            IsShown = true;
-            SyncVisibility();
         }
 
         internal void AddLegendItems(string region, List<LegendItem> items)

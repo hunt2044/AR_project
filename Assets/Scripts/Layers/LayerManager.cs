@@ -6,6 +6,7 @@ namespace ARGlobe
 {
     public class LayerManager : MonoBehaviour
     {
+        internal const string NoDataLabel = "Chưa có dữ liệu";
         internal const string CityTint = "SCOPE_TINT";
 
         public GlobeView view;
@@ -24,34 +25,23 @@ namespace ARGlobe
         public event Action<ObservationView> ViewChanged;
         public event Action LegendChanged;
 
-        readonly Dictionary<string, IGlobeLayer> _layers = new();
-        readonly HashSet<string> _activeObjects = new();
-        readonly LayerContext _ctx = new();
         GlobeController _controller;
-        CitiesLayer _cityLayer;
+        CitiesLayer _cities;
         ObservationView _currentView;
-        string _legendRegion = "";
+        CardData _legend;
+        string _legendRegion;
         float _legendCountdown;
 
-        public IReadOnlyList<ObservationView> Views => DataStore.Views ?? Array.Empty<ObservationView>();
-        public string CurrentViewId => _currentView?.id ?? defaultViewId;
+        public IReadOnlyList<ObservationView> Views => DataStore.Views;
         public ObservationView CurrentView => _currentView ?? DataStore.FindView(defaultViewId);
-        internal HashSet<string> ActiveRegions => _ctx.scope;
-        Camera ViewCamera => _controller != null && _controller.arCamera != null ? _controller.arCamera : Camera.main;
+        public string CurrentViewId => CurrentView?.id ?? defaultViewId;
+        Camera ViewCamera => _controller != null ? _controller.ViewCamera : Camera.main;
 
         void Awake()
         {
             DataStore.Load();
-            _ctx.view = view;
             TryGetComponent(out _controller);
-            foreach (var def in DataStore.LayerDefs)
-            {
-                if (def.type == "cities")
-                    _layers[def.id] = new CitiesLayer(cityPrefab, view, cityDotMaterial);
-                else
-                    _layers[def.id] = new FillLayer(def);
-            }
-            _cityLayer = GetLayer("L3") as CitiesLayer;
+            _cities = new CitiesLayer(cityPrefab, view, cityDotMaterial);
         }
 
         void Start()
@@ -59,13 +49,7 @@ namespace ARGlobe
             if (_currentView == null) SetView(defaultViewId);
         }
 
-        void OnDestroy()
-        {
-            foreach (var layer in _layers.Values)
-                if (layer is IDisposable disposable) disposable.Dispose();
-        }
-
-        IGlobeLayer GetLayer(string id) => _layers.TryGetValue(id, out var layer) ? layer : null;
+        void OnDestroy() => _cities?.Dispose();
 
         public void SetView(string viewId)
         {
@@ -93,109 +77,140 @@ namespace ARGlobe
 
         void ApplyView(ObservationView next)
         {
-            string fillId = next.fill ?? "";
-            var fill = GetLayer(fillId) as FillLayer;
-            if (fill == null && fillId != CityTint && fillId.Length > 0)
-                throw new InvalidOperationException("Không tìm thấy lớp tô màu " + fillId);
-            if (next.objects != null)
+            var fill = DataStore.FindLayer(next.fill);
+            if (next.fill != CityTint && !string.IsNullOrEmpty(next.fill) && (fill == null || fill.type == "cities"))
+                throw new InvalidOperationException("Không tìm thấy lớp tô màu " + next.fill);
+
+            bool showCities = next.objects?.Length > 0;
+            if (showCities)
                 foreach (var id in next.objects)
-                    if (string.IsNullOrEmpty(id) || GetLayer(id) == null)
+                    if (DataStore.FindLayer(id)?.type != "cities")
                         throw new InvalidOperationException("Không tìm thấy lớp đối tượng " + id);
 
-            foreach (var id in _activeObjects) GetLayer(id)?.Hide();
-            _activeObjects.Clear();
-            if (next.objects != null) _activeObjects.UnionWith(next.objects);
-
-            _legendRegion = "";
-            _ctx.includeReferenceCities = next.includeReferenceCities;
-            _ctx.scope.Clear();
-            if (next.scope != null) _ctx.scope.UnionWith(next.scope);
-
-            view.ClearPalette();
-            view.ShowContinents(fill != null && fill.UsesContinents);
-            if (fillId == CityTint)
+            _cities.Hide();
+            _legendRegion = null;
+            _legendCountdown = 0f;
+            _legend = new CardData { title = next.label, items = new() };
+            view.BeginPalette(fill?.type == "region");
+            if (next.fill == CityTint)
             {
                 foreach (var country in DataStore.Countries)
-                    if (_ctx.InScope(country)) view.SetMapColor(country.id, scopeTintColor);
+                    if (next.InScope(country)) view.SetMapColor(country.id, scopeTintColor);
             }
-            else fill?.Show(_ctx);
-
+            else if (fill != null) FillMap(next, fill);
             view.Apply();
-            ClearSelection();
-            foreach (var id in _activeObjects) GetLayer(id).Show(_ctx);
+            if (showCities) _cities.Show(next);
             _currentView = next;
         }
 
         void Update()
         {
-            if (CurrentViewId != "L3")
-            {
-                _legendCountdown = 0f;
-                return;
-            }
-
+            if (!_cities.IsShown) return;
             _legendCountdown -= Time.unscaledDeltaTime;
             if (_legendCountdown > 0f) return;
             _legendCountdown = interval;
 
-            Camera camera = ViewCamera;
-            Region region = view != null && view.CanInteract && camera != null
-                ? view.FacingRegion(camera, _ctx.scope, minFacing)
-                : null;
-            SetLegendRegion(region?.id);
-        }
-
-        void SetLegendRegion(string regionId)
-        {
-            regionId ??= "";
-            if (_legendRegion == regionId) return;
-            _legendRegion = regionId;
+            var camera = ViewCamera;
+            var region = view.CanInteract && camera != null
+                ? view.FacingRegion(camera, CurrentView, minFacing) : null;
+            if (_legendRegion == region?.id) return;
+            _legendRegion = region?.id;
             LegendChanged?.Invoke();
         }
 
-        public LegendData GetLegend()
+        public CardData GetLegend()
         {
-            var data = new LegendData { title = CurrentView?.label ?? "" };
-            string fillId = CurrentView?.fill ?? "";
-            if (fillId == CityTint)
+            if (!_cities.IsShown) return _legend ?? new CardData();
+            var data = new CardData { title = CurrentView.label, items = new() };
+            if (_legendRegion != null) _cities.AddLegendItems(_legendRegion, data.items);
+            if (data.items.Count > 0)
             {
-                string region = _ctx.scope.Contains(_legendRegion) ? _legendRegion : "";
-                _cityLayer?.AddLegendItems(region, data.items);
-                if (data.items.Count > 0)
-                {
-                    string title = DataStore.FindCityLevelSet(region)?.legendTitle;
-                    if (!string.IsNullOrEmpty(title)) data.title = title;
-                }
-                else
-                {
-                    data.note = region == "Antarctica"
-                        ? "Châu Nam Cực không có đô thị thường trú. Xoay quả cầu để xem vùng khác."
-                        : "Xoay quả cầu đến vùng có chấm đô thị để xem chú giải.";
-                }
+                string title = DataStore.FindCityLevelSet(_legendRegion)?.legendTitle;
+                if (!string.IsNullOrEmpty(title)) data.title = title;
             }
-            else if (GetLayer(fillId) is FillLayer fill)
-                fill.AddLegend(_ctx, data);
+            else
+            {
+                data.note = _legendRegion == "Antarctica"
+                    ? "Châu Nam Cực không có đô thị thường trú. Xoay quả cầu để xem vùng khác."
+                    : "Xoay quả cầu đến vùng có chấm đô thị để xem chú giải.";
+            }
             return data;
         }
 
         internal void UpdateCityLabels(ObservationUI ui)
         {
-            if (_cityLayer == null || !_cityLayer.IsShown) return;
-            _cityLayer.UpdateLabels(ViewCamera, ui);
+            if (_cities.IsShown) _cities.UpdateLabels(ViewCamera, ui);
         }
 
-        internal CityRef FindCity(City city) => _cityLayer?.FindCity(city);
+        internal CityRef FindCity(City city) => _cities.FindCity(city);
 
-        internal void Highlight(int countryId) => view.SetHighlight(countryId);
-        internal void ClearSelection() => view.SetHighlight(-1);
-        internal bool IsInScope(Country country) => _ctx.InScope(country);
-    }
+        void FillMap(ObservationView next, LayerDef layer)
+        {
+            var items = _legend.items;
+            if (layer.type == "region")
+            {
+                foreach (var region in DataStore.Regions)
+                {
+                    if (!next.ContainsRegion(region.id)) continue;
+                    var color = DataStore.ParseColor(region.color);
+                    items.Add(new LegendItem(color, region.name_vi));
+                    view.SetMapColor(region.mapId, color);
+                }
+                return;
+            }
 
-    public class LegendData
-    {
-        public string title;
-        public readonly List<LegendItem> items = new();
-        public string note = "";
+            if (layer.type == "bins")
+            {
+                _legend.title = layer.title;
+                foreach (var bin in layer.bins)
+                    items.Add(new LegendItem(DataStore.ParseColor(bin.color), bin.label));
+            }
+            else if (layer.type == "category")
+            {
+                foreach (var cat in layer.cats)
+                    items.Add(new LegendItem(DataStore.ParseColor(cat.color), cat.label));
+            }
+
+            var missing = DataStore.ParseColor(string.IsNullOrEmpty(layer.noDataColor) ? "#8E8E8E" : layer.noDataColor);
+            bool hasMissing = false;
+            foreach (var country in DataStore.Countries)
+            {
+                var display = DataStore.Resolve(country);
+                if (!next.ContainsDisplay(display) && !(layer.id == "L4" && display.eu_member == 1)) continue;
+                int index = LegendIndex(layer, display);
+                if (index < 0) hasMissing = true;
+                view.SetMapColor(country.id, index < 0 ? missing : items[index].color);
+            }
+            if (hasMissing) items.Add(new LegendItem(missing, NoDataLabel));
+        }
+
+        static int LegendIndex(LayerDef layer, Country country)
+        {
+            if (layer.type == "bins")
+            {
+                float value = layer.field switch
+                {
+                    "density_2020" => country.density_2020,
+                    "urban_pct_2020" => country.urban_pct_2020,
+                    _ => -1f
+                };
+                if (value < 0f) return -1;
+                for (int i = 0; i < layer.bins.Length; i++)
+                    if (value >= layer.bins[i].min) return i;
+            }
+            else if (layer.type == "category")
+            {
+                string value = layer.field switch
+                {
+                    "eu_member" => country.eu_member.ToString(),
+                    "asia_region" => country.asia_region,
+                    _ => null
+                };
+                for (int i = 0; i < layer.cats.Length; i++)
+                    if (layer.cats[i].value == value) return i;
+            }
+            return -1;
+        }
     }
 
     public readonly struct LegendItem
@@ -206,127 +221,6 @@ namespace ARGlobe
         {
             this.color = color;
             this.label = label;
-        }
-    }
-
-    public class LayerContext
-    {
-        public GlobeView view;
-        public readonly HashSet<string> scope = new();
-        public bool includeReferenceCities;
-
-        public bool InScope(Country country) => ContainsDisplay(DataStore.Resolve(country));
-
-        internal bool ContainsDisplay(Country display) =>
-            scope.Contains(display.region_sgk)
-            || (display.also_regions != null && scope.Overlaps(display.also_regions));
-    }
-
-    public interface IGlobeLayer
-    {
-        void Show(LayerContext ctx);
-        void Hide();
-    }
-
-    public class FillLayer : IGlobeLayer
-    {
-        public const string NoDataLabel = "Chưa có dữ liệu";
-
-        readonly LayerDef _def;
-        readonly LegendItem _noData;
-        readonly List<LegendItem> _legend = new();
-        bool _hasNoData;
-
-        public bool UsesContinents => _def.type == "region";
-
-        public FillLayer(LayerDef def)
-        {
-            _def = def;
-            string missing = string.IsNullOrEmpty(def.noDataColor) ? "#8E8E8E" : def.noDataColor;
-            _noData = new LegendItem(DataStore.ParseColor(missing), NoDataLabel);
-
-            if (UsesContinents)
-            {
-                foreach (var region in DataStore.Regions)
-                    _legend.Add(new LegendItem(DataStore.ParseColor(region.color), region.name_vi));
-            }
-            else if (def.type == "bins")
-            {
-                foreach (var bin in def.bins)
-                    _legend.Add(new LegendItem(DataStore.ParseColor(bin.color), bin.label));
-            }
-            else if (def.type == "category")
-            {
-                foreach (var cat in def.cats)
-                    _legend.Add(new LegendItem(DataStore.ParseColor(cat.color), cat.label));
-            }
-        }
-
-        internal void AddLegend(LayerContext ctx, LegendData data)
-        {
-            if (UsesContinents)
-            {
-                for (int i = 0; i < DataStore.Regions.Length; i++)
-                    if (ctx.scope.Contains(DataStore.Regions[i].id)) data.items.Add(_legend[i]);
-                return;
-            }
-
-            if (_def.type == "bins") data.title = _def.title;
-            data.items.AddRange(_legend);
-            if (_hasNoData) data.items.Add(_noData);
-        }
-
-        public void Show(LayerContext ctx)
-        {
-            _hasNoData = false;
-            if (UsesContinents)
-            {
-                for (int i = 0; i < DataStore.Regions.Length; i++)
-                {
-                    var region = DataStore.Regions[i];
-                    if (ctx.scope.Contains(region.id)) ctx.view.SetMapColor(region.mapId, _legend[i].color);
-                }
-                return;
-            }
-
-            foreach (var country in DataStore.Countries)
-            {
-                var display = DataStore.Resolve(country);
-                if (!ctx.ContainsDisplay(display) && !(_def.id == "L4" && display.eu_member == 1)) continue;
-                int index = LegendIndex(display);
-                if (index < 0) _hasNoData = true;
-                ctx.view.SetMapColor(country.id, index < 0 ? _noData.color : _legend[index].color);
-            }
-        }
-
-        public void Hide() { }
-
-        int LegendIndex(Country country)
-        {
-            if (_def.type == "bins")
-            {
-                float value = _def.field switch
-                {
-                    "density_2020" => country.density_2020,
-                    "urban_pct_2020" => country.urban_pct_2020,
-                    _ => -1f
-                };
-                if (value < 0f) return -1;
-                for (int i = 0; i < _def.bins.Length; i++)
-                    if (value >= _def.bins[i].min) return i;
-            }
-            else if (_def.type == "category")
-            {
-                string value = _def.field switch
-                {
-                    "eu_member" => country.eu_member.ToString(),
-                    "asia_region" => country.asia_region,
-                    _ => null
-                };
-                for (int i = 0; i < _def.cats.Length; i++)
-                    if (_def.cats[i].value == value) return i;
-            }
-            return -1;
         }
     }
 }

@@ -14,7 +14,7 @@ namespace ARGlobe
         [Tooltip("Bản đồ ID (R: quốc gia, G: châu lục, B: đảo nhỏ), cần Read/Write. Để trống để lấy từ material _IdTex.")]
         public Texture2D idTexture;
 
-        const string NoData = FillLayer.NoDataLabel;
+        const string NoData = LayerManager.NoDataLabel;
         static readonly NumberFormatInfo NumberFormat = new NumberFormatInfo
         {
             NumberGroupSeparator = " ",
@@ -37,7 +37,6 @@ namespace ARGlobe
             _gestures = GetComponent<ARGestureController>();
             _view = GetComponent<GlobeView>();
             _meshCollider = GetComponent<MeshCollider>();
-            if (eventCamera == null) eventCamera = Camera.main;
             if (idTexture == null) idTexture = _view.globe.sharedMaterial.GetTexture("_IdTex") as Texture2D;
             if (idTexture == null || !idTexture.isReadable)
             {
@@ -79,7 +78,7 @@ namespace ARGlobe
 
         void OnInfoClosed()
         {
-            layerManager.ClearSelection();
+            _view.SetHighlight(-1);
             _selectedDirection = Vector3.zero;
             _selectedFootprint = null;
             _controller.RestoreOverview();
@@ -92,7 +91,7 @@ namespace ARGlobe
             if (result.city != null) target = "L3";
             else if (result.region != null) target = "L0";
             else if (result.area != null) target = "L5";
-            else if (layerManager.CurrentView?.selectable == "country" && layerManager.IsInScope(result.country))
+            else if (layerManager.CurrentView?.selectable == "country" && layerManager.CurrentView.InScope(result.country))
                 target = layerManager.CurrentViewId;
             else target = "L1";
             if (target != layerManager.CurrentViewId) layerManager.SetView(target);
@@ -103,7 +102,7 @@ namespace ARGlobe
 
             ui.CloseSearch();
             if (marker != null) ShowCity(marker);
-            else if (result.region != null) ShowRegion(result.region.mapId, Vector3.zero, eventCamera);
+            else if (result.region != null) ShowRegion(result.region, Vector3.zero);
             else if (result.area != null) ShowAsiaRegion(result.area.value, Vector3.zero);
             else
             {
@@ -120,7 +119,7 @@ namespace ARGlobe
             var view = layerManager.CurrentView;
             if (view == null || string.IsNullOrEmpty(view.selectable) || view.selectable == "none") return;
 
-            var cam = eventCamera != null ? eventCamera : Camera.main;
+            var cam = eventCamera != null ? eventCamera : _gestures.ViewCamera;
             if (cam == null) return;
 
             Physics.SyncTransforms();
@@ -136,7 +135,9 @@ namespace ARGlobe
             Vector3 direction = _view.globe.transform.InverseTransformPoint(hit.point).normalized;
             if (view.selectable == "region")
             {
-                ShowRegion(ids.y, direction, cam);
+                var region = ids.y == 0 ? _view.FacingRegion(cam, view)
+                    : Array.Find(DataStore.Regions, r => r.mapId == ids.y);
+                ShowRegion(region, ids.y == 0 ? Vector3.zero : direction);
                 return;
             }
 
@@ -147,8 +148,8 @@ namespace ARGlobe
 
         void ShowCountry(Country raw, ObservationView view, Vector3 direction)
         {
-            if (!layerManager.IsInScope(raw)) return;
             var disp = DataStore.Resolve(raw);
+            if (!view.ContainsDisplay(disp)) return;
 
             bool demographic = view.id == "L1" || view.id == "L2";
             bool polar = demographic && disp.region_sgk == "Antarctica";
@@ -168,14 +169,14 @@ namespace ARGlobe
 
             if (view.id == "L4" || disp.eu_member == 1)
             {
-                stats.Add(new InfoStat("Thành viên EU", disp.eu_member == 1 ? "Có" : "Không", ""));
+                stats.Add(new InfoStat("Thành viên EU", disp.eu_member == 1 ? "Có" : "Không"));
                 if (disp.eu_member == 1)
                     stats.Add(new InfoStat("Năm gia nhập",
-                        disp.eu_join_year > 0 ? disp.eu_join_year.ToString(CultureInfo.InvariantCulture) : NoData, ""));
+                        disp.eu_join_year > 0 ? disp.eu_join_year.ToString(CultureInfo.InvariantCulture) : NoData));
             }
 
-            layerManager.Highlight(raw.id);
-            ui.ShowInfo(disp.DisplayName, RegionNameVi(disp.region_sgk), stats, "");
+            _view.SetHighlight(raw.id);
+            ui.ShowInfo(new CardData { title = disp.DisplayName, subtitle = DataStore.RegionName(disp.region_sgk), stats = stats });
             CacheFootprints();
             Focus(_countryFootprints?[raw.id], direction, direction, country: true);
         }
@@ -184,9 +185,7 @@ namespace ARGlobe
         {
             if (string.IsNullOrEmpty(value)) return;
 
-            var categories = DataStore.FindLayer("L5")?.cats;
-            if (categories == null) return;
-            var cat = Array.Find(categories, c => c.value == value);
+            var cat = Array.Find(DataStore.FindLayer("L5").cats, c => c.value == value);
             if (cat == null) return;
 
             var names = new List<string>();
@@ -201,25 +200,26 @@ namespace ARGlobe
                 if (seen.Add(display.iso3)) names.Add(display.DisplayName);
             }
 
-            var stats = new List<InfoStat> { new InfoStat("Số quốc gia và vùng lãnh thổ", FmtVN(names.Count), "") };
-            layerManager.ClearSelection();
-            ui.ShowInfo(cat.label, "Khu vực châu Á", stats,
-                names.Count > 0 ? "Gồm: " + string.Join(", ", names) : "");
+            _view.SetHighlight(-1);
+            ui.ShowInfo(new CardData
+            {
+                title = cat.label, subtitle = "Khu vực châu Á",
+                stats = new[] { new InfoStat("Số quốc gia và vùng lãnh thổ", FmtVN(names.Count)) },
+                note = names.Count > 0 ? "Gồm: " + string.Join(", ", names) : ""
+            });
             Focus(footprint, direction, direction);
         }
 
-        void ShowRegion(int id, Vector3 direction, Camera camera)
+        void ShowRegion(Region region, Vector3 tappedDirection)
         {
-            var scope = layerManager.ActiveRegions;
-            Region region = id == 0
-                ? _view.FacingRegion(camera, scope.Count == 0 ? null : scope)
-                : Array.Find(DataStore.Regions, r => r.mapId == id);
-            if (region == null || (scope.Count != 0 && !scope.Contains(region.id))) return;
-
-            layerManager.ClearSelection();
-            ui.ShowInfo(region.name_vi, "", null, region.location_text, DataStore.ParseColor(region.color));
+            if (region == null || !layerManager.CurrentView.ContainsRegion(region.id)) return;
+            _view.SetHighlight(region.mapId);
+            ui.ShowInfo(new CardData
+            {
+                title = region.name_vi, note = region.location_text, color = DataStore.ParseColor(region.color)
+            });
             CacheFootprints();
-            Focus(_regionFootprints?[region.mapId], _view.RegionDirection(region), id > 0 ? direction : Vector3.zero);
+            Focus(_regionFootprints?[region.mapId], _view.RegionDirection(region), tappedDirection);
         }
 
         void ShowCity(CityRef marker)
@@ -228,19 +228,16 @@ namespace ARGlobe
                 || layerManager.CurrentViewId != "L3") return;
             City city = marker.city;
             if (city == null) return;
-            layerManager.ClearSelection();
+            _view.SetHighlight(-1);
 
-            string subtitle = "";
-            if (!string.IsNullOrEmpty(city.iso3) && DataStore.CountryByIso.TryGetValue(city.iso3, out var home))
-                subtitle = home.DisplayName;
-            if (string.IsNullOrEmpty(subtitle)) subtitle = RegionNameVi(city.region_sgk);
+            string subtitle = city.HomeName;
             if (city.is_capital == 1)
                 subtitle = string.IsNullOrEmpty(subtitle) ? "Thủ đô" : subtitle + " · Thủ đô";
 
             long population = city.DisplayPopulation;
             string label = city.sgk_population > 0 ? "Dân số (SGK)"
                 : population > 0 ? "Dân số (tham khảo)" : "Dân số";
-            var stats = new List<InfoStat> { NumRow(label, population, "người") };
+            var stats = new[] { NumRow(label, population, "người") };
 
             var nearby = new List<CityRef>();
             Transform dot = marker.transform;
@@ -251,7 +248,7 @@ namespace ARGlobe
                     nearby.Add(other);
             }
             nearby.Sort((a, b) => b.city.DisplayPopulation.CompareTo(a.city.DisplayPopulation));
-            ui.ShowInfo(city.DisplayName, subtitle, stats, "", nearby: nearby);
+            ui.ShowInfo(new CardData { title = city.DisplayName, subtitle = subtitle, stats = stats, nearby = nearby });
             Focus(null, marker.direction, marker.direction);
         }
 
@@ -349,14 +346,9 @@ namespace ARGlobe
                 ui.GetGlobeScreenRect(), _gestures.maxScale, _countrySelected);
         }
 
-        static string RegionNameVi(string regionId)
-        {
-            return DataStore.FindRegion(regionId)?.name_vi ?? regionId ?? "";
-        }
-
         static InfoStat NumRow(string label, double value, string unit)
         {
-            return value < 0 ? new InfoStat(label, NoData, "") : new InfoStat(label, FmtVN(value), unit);
+            return value < 0 ? new InfoStat(label, NoData) : new InfoStat(label, FmtVN(value), unit);
         }
 
         static string FmtVN(double value) => value.ToString("#,##0.##", NumberFormat);

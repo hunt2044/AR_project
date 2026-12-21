@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace ARGlobe
 {
@@ -8,8 +9,8 @@ namespace ARGlobe
         public enum RotationMode { Turntable, Trackball }
 
         [Header("Tốc độ tương tác")]
-        [Tooltip("Góc xoay theo độ trên mỗi pixel kéo.")]
-        public float rotationSpeed = 0.5f;
+        [Tooltip("Độ xoay trên mỗi pixel kéo ở mức 1×. Khi phóng to, tốc độ giảm theo tỉ lệ zoom.")]
+        public float rotationSpeed = 0.4f;
         public float zoomSpeed = 0.005f;
         public float minScale = 0.5f;
         public float maxScale = 4f;
@@ -55,10 +56,7 @@ namespace ARGlobe
             }
         }
 
-        void Awake()
-        {
-            _view = GetComponent<GlobeView>();
-        }
+        void Awake() => _view = GetComponent<GlobeView>();
 
         void ResetGesture()
         {
@@ -74,24 +72,10 @@ namespace ARGlobe
 
         void Update()
         {
-            if (_view != null && !_view.CanInteract)
-            {
-                ResetGesture();
-                return;
-            }
-
-            switch (Input.touchCount)
-            {
-                case 1:
-                    UpdateSingleTouch(Input.GetTouch(0));
-                    break;
-                case 2:
-                    UpdatePinch(Input.GetTouch(0), Input.GetTouch(1));
-                    break;
-                default:
-                    ResetGesture();
-                    break;
-            }
+            int fingers = _view != null && !_view.CanInteract ? 0 : Input.touchCount;
+            if (fingers == 1) UpdateSingleTouch(Input.GetTouch(0));
+            else if (fingers == 2) UpdatePinch(Input.GetTouch(0), Input.GetTouch(1));
+            else ResetGesture();
         }
 
         void UpdateSingleTouch(Touch touch)
@@ -123,7 +107,7 @@ namespace ARGlobe
 
             Vector2 delta = touch.deltaPosition;
             if (_dragging && delta.sqrMagnitude > 0f)
-                ApplyRotation(delta.x * rotationSpeed, delta.y * rotationSpeed);
+                ApplyRotation(delta);
         }
 
         static bool HasEnded(Touch touch) =>
@@ -147,11 +131,14 @@ namespace ARGlobe
             if (HasEnded(first) || HasEnded(second)) _pinching = false;
         }
 
-        void ApplyRotation(float yawDeg, float pitchDeg)
+        void ApplyRotation(Vector2 delta)
         {
             var cam = ViewCamera;
             if (cam == null) return;
             Manipulating?.Invoke();
+            float speed = rotationSpeed / Mathf.Max(1f, transform.localScale.x);
+            float yawDeg = delta.x * speed;
+            float pitchDeg = delta.y * speed;
             Vector3 camUp = cam.transform.up;
             Vector3 camRight = cam.transform.right;
 
@@ -185,14 +172,14 @@ namespace ARGlobe
             float limit = cam != null && _view != null && _view.globe != null
                 ? _view.LimitZoomBeforeNearClip(cam, maxScale)
                 : maxScale;
-            float s = Mathf.Clamp(transform.localScale.x + amount, Mathf.Min(minScale, limit), limit);
-            transform.localScale = Vector3.one * s;
+            if (limit < minScale) return;
+            float zoom = Mathf.Clamp(transform.localScale.x + amount, minScale, limit);
+            transform.localScale = Vector3.one * zoom;
         }
 
         static bool IsPointerOverUI(int fingerId)
         {
-            var es = UnityEngine.EventSystems.EventSystem.current;
-            return es != null && es.IsPointerOverGameObject(fingerId);
+            return EventSystem.current != null && EventSystem.current.IsPointerOverGameObject(fingerId);
         }
 
         bool IsPointerOverGlobe(Vector2 screenPos)

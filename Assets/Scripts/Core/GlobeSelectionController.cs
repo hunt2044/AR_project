@@ -5,6 +5,7 @@ using UnityEngine;
 
 namespace ARGlobe
 {
+    [RequireComponent(typeof(GlobeView), typeof(ARGestureController), typeof(MeshCollider))]
     public class GlobeSelectionController : MonoBehaviour
     {
         public LayerManager layerManager;
@@ -24,9 +25,6 @@ namespace ARGlobe
         GlobeController _controller;
         GlobeView _view;
         MeshCollider _meshCollider;
-        Texture2D _idTex;
-        bool _idTexWarned;
-        Texture2D _sampledTexture;
         List<Vector3>[] _countryFootprints;
         List<Vector3>[] _regionFootprints;
         IReadOnlyList<Vector3> _selectedFootprint;
@@ -36,38 +34,34 @@ namespace ARGlobe
 
         void Awake()
         {
-            DataStore.Load();
             _gestures = GetComponent<ARGestureController>();
             _view = GetComponent<GlobeView>();
             _meshCollider = GetComponent<MeshCollider>();
-            if (layerManager == null) layerManager = FindAnyObjectByType<LayerManager>();
-            if (layerManager != null) _controller = layerManager.GetComponent<GlobeController>();
-            if (ui == null) ui = FindAnyObjectByType<ObservationUI>();
             if (eventCamera == null) eventCamera = Camera.main;
+            if (idTexture == null) idTexture = _view.globe.sharedMaterial.GetTexture("_IdTex") as Texture2D;
+            if (idTexture == null || !idTexture.isReadable)
+            {
+                Debug.LogWarning("Bản đồ ID cần bật Read/Write trong Import Settings.", this);
+                idTexture = null;
+            }
+            if (ui == null || layerManager == null || !layerManager.TryGetComponent(out _controller))
+            {
+                Debug.LogError("Cần gán ObservationUI và Manager có GlobeController.", this);
+                enabled = false;
+            }
         }
 
-        void Start()
+        void OnEnable()
         {
-            if (_gestures == null)
-                Debug.LogWarning("[ARGlobe] GlobeSelectionController: thieu ARGestureController cung GameObject.");
-            else
-            {
-                _gestures.Tapped += OnTapped;
-                if (_controller != null) _gestures.Manipulating += _controller.CancelMotion;
-            }
-
-            if (ui == null)
-                Debug.LogWarning("[ARGlobe] GlobeSelectionController: khong tim thay ObservationUI.");
-            else
-            {
-                ui.SearchSelected += SelectSearchResult;
-                ui.InfoClosed += OnInfoClosed;
-                ui.NearbyCitySelected += ShowCity;
-                ui.ScreenLayoutChanged += ReframeSelection;
-            }
+            _gestures.Tapped += OnTapped;
+            _gestures.Manipulating += _controller.CancelMotion;
+            ui.SearchSelected += SelectSearchResult;
+            ui.InfoClosed += OnInfoClosed;
+            ui.NearbyCitySelected += ShowCity;
+            ui.ScreenLayoutChanged += ReframeSelection;
         }
 
-        void OnDestroy()
+        void OnDisable()
         {
             if (_gestures != null)
             {
@@ -85,10 +79,10 @@ namespace ARGlobe
 
         void OnInfoClosed()
         {
-            if (layerManager != null) layerManager.ClearSelection();
+            layerManager.ClearSelection();
             _selectedDirection = Vector3.zero;
             _selectedFootprint = null;
-            if (_controller != null) _controller.RestoreOverview();
+            _controller.RestoreOverview();
         }
 
         bool SelectSearchResult(GlobeSearch.Result result)
@@ -122,7 +116,7 @@ namespace ARGlobe
 
         void OnTapped(Vector2 screenPos)
         {
-            if (layerManager == null || ui == null || ui.SearchOpen || _view == null || !_view.CanInteract) return;
+            if (ui.SearchOpen || !_view.CanInteract) return;
             var view = layerManager.CurrentView;
             if (view == null || string.IsNullOrEmpty(view.selectable) || view.selectable == "none") return;
 
@@ -136,7 +130,7 @@ namespace ARGlobe
                 if (hit.collider.TryGetComponent(out CityRef marker)) ShowCity(marker);
                 return;
             }
-            if (_meshCollider == null || hit.collider != _meshCollider) return;
+            if (hit.collider != _meshCollider) return;
 
             Vector2Int ids = MapIdsAt(hit.textureCoord);
             Vector3 direction = _view.globe.transform.InverseTransformPoint(hit.point).normalized;
@@ -181,7 +175,7 @@ namespace ARGlobe
             }
 
             layerManager.Highlight(raw.id);
-            ui.ShowInfo(NameVi(disp), RegionNameVi(disp.region_sgk), stats, "");
+            ui.ShowInfo(disp.DisplayName, RegionNameVi(disp.region_sgk), stats, "");
             CacheFootprints();
             Focus(_countryFootprints?[raw.id], direction, direction, country: true);
         }
@@ -204,7 +198,7 @@ namespace ARGlobe
                 var display = DataStore.Resolve(country);
                 if (display.asia_region != value) continue;
                 if (_countryFootprints?[country.id] is List<Vector3> points) footprint.AddRange(points);
-                if (seen.Add(display.iso3)) names.Add(NameVi(display));
+                if (seen.Add(display.iso3)) names.Add(display.DisplayName);
             }
 
             var stats = new List<InfoStat> { new InfoStat("Số quốc gia và vùng lãnh thổ", FmtVN(names.Count), "") };
@@ -237,9 +231,8 @@ namespace ARGlobe
             layerManager.ClearSelection();
 
             string subtitle = "";
-            Country home;
-            if (!string.IsNullOrEmpty(city.iso3) && DataStore.CountryByIso.TryGetValue(city.iso3, out home))
-                subtitle = NameVi(home);
+            if (!string.IsNullOrEmpty(city.iso3) && DataStore.CountryByIso.TryGetValue(city.iso3, out var home))
+                subtitle = home.DisplayName;
             if (string.IsNullOrEmpty(subtitle)) subtitle = RegionNameVi(city.region_sgk);
             if (city.is_capital == 1)
                 subtitle = string.IsNullOrEmpty(subtitle) ? "Thủ đô" : subtitle + " · Thủ đô";
@@ -251,7 +244,7 @@ namespace ARGlobe
 
             var nearby = new List<CityRef>();
             Transform dot = marker.transform;
-            foreach (var hit in Physics.OverlapSphere(dot.position, Mathf.Abs(dot.lossyScale.x) * 0.5f))
+            foreach (var hit in Physics.OverlapSphere(dot.position, marker.WorldRadius))
             {
                 if (hit.transform.parent == dot.parent && hit.TryGetComponent(out CityRef other)
                     && other != marker && other.city != null)
@@ -259,95 +252,82 @@ namespace ARGlobe
             }
             nearby.Sort((a, b) => b.city.DisplayPopulation.CompareTo(a.city.DisplayPopulation));
             ui.ShowInfo(city.DisplayName, subtitle, stats, "", nearby: nearby);
-            Vector3 direction = _view.globe.transform.InverseTransformPoint(marker.transform.position).normalized;
-            Focus(null, direction, direction);
+            Focus(null, marker.direction, marker.direction);
         }
 
         Vector2Int MapIdsAt(Vector2 uv)
         {
-            var tex = ResolveIdTexture();
+            var tex = idTexture;
             if (tex == null) return Vector2Int.zero;
             int x = Mathf.Clamp(Mathf.FloorToInt(uv.x * tex.width), 0, tex.width - 1);
             int y = Mathf.Clamp(Mathf.FloorToInt(uv.y * tex.height), 0, tex.height - 1);
-            Color pixel = tex.GetPixel(x, y);
-            return new Vector2Int(Mathf.RoundToInt(pixel.r * 255f), Mathf.RoundToInt(pixel.g * 255f));
+            Color32 pixel = tex.GetPixel(x, y);
+            return new Vector2Int(pixel.r, pixel.g);
         }
 
         void CacheFootprints()
         {
-            Texture2D texture = ResolveIdTexture();
-            if (texture == null || _sampledTexture == texture) return;
+            if (idTexture == null || _countryFootprints != null) return;
+            int width = idTexture.width, height = idTexture.height;
+            int channels = idTexture.format switch
+            {
+                TextureFormat.RGB24 => 3,
+                TextureFormat.RGBA32 => 4,
+                _ => 0
+            };
+            var pixels = channels > 0 ? idTexture.GetPixelData<byte>(0) : default;
+            Color32 ReadId(int x, int y)
+            {
+                if (!pixels.IsCreated) return idTexture.GetPixel(x, y);
+                int i = (y * width + x) * channels;
+                return new Color32(pixels[i], pixels[i + 1], pixels[i + 2], 255);
+            }
 
             _countryFootprints = new List<Vector3>[256];
             _regionFootprints = new List<Vector3>[256];
-            int strideX = Mathf.Max(1, texture.width / 360);
-            int strideY = Mathf.Max(1, texture.height / 180);
-            int pixelSize = texture.format == TextureFormat.RGB24 ? 3 : texture.format == TextureFormat.RGBA32 ? 4 : 0;
-            var pixels = pixelSize > 0 ? texture.GetPixelData<byte>(0) : default;
-
-            for (int y = strideY / 2; y < texture.height; y += strideY)
-            for (int x = strideX / 2; x < texture.width; x += strideX)
+            int strideX = Mathf.Max(1, width / 360);
+            int strideY = Mathf.Max(1, height / 180);
+            for (int y = strideY / 2; y < height; y += strideY)
+            for (int x = strideX / 2; x < width; x += strideX)
             {
-                int country, region;
-                if (pixels.IsCreated)
-                {
-                    int offset = (y * texture.width + x) * pixelSize;
-                    country = pixels[offset];
-                    region = pixels[offset + 1];
-                }
-                else
-                {
-                    Color pixel = texture.GetPixel(x, y);
-                    country = Mathf.RoundToInt(pixel.r * 255f);
-                    region = Mathf.RoundToInt(pixel.g * 255f);
-                }
+                Color32 id = ReadId(x, y);
+                if (id.r == 0 && id.g == 0) continue;
+                Vector3 point = _view.MapDirection((x + 0.5f) / width, (y + 0.5f) / height);
+                if (id.r > 0) (_countryFootprints[id.r] ??= new List<Vector3>()).Add(point);
+                if (id.g > 0) (_regionFootprints[id.g] ??= new List<Vector3>()).Add(point);
+            }
 
-                if (country == 0 && region == 0) continue;
-                Vector3 point = _view.MapDirection((x + 0.5f) / texture.width, (y + 0.5f) / texture.height);
-                if (country > 0) (_countryFootprints[country] ??= new List<Vector3>()).Add(point);
-                if (region > 0) (_regionFootprints[region] ??= new List<Vector3>()).Add(point);
-            }
-            if (DataStore.CountryByIso.TryGetValue(DataStore.VietnamIsoCode, out Country vietnam))
+            if (DataStore.CountryByIso.TryGetValue(DataStore.VietnamIsoCode, out var vietnam))
+                IncludeVietnamIslands(vietnam.id, ReadId);
+        }
+
+        void IncludeVietnamIslands(int country, Func<int, int, Color32> readId)
+        {
+            int width = idTexture.width, height = idTexture.height;
+            int west = Mathf.FloorToInt((110f + 180f) / 360f * width);
+            int east = Mathf.CeilToInt((119f + 180f) / 360f * width);
+            int south = Mathf.FloorToInt((6f + 90f) / 180f * height);
+            int north = Mathf.CeilToInt((18f + 90f) / 180f * height);
+            int left = east, right = west - 1, bottom = north, top = south - 1;
+            for (int y = south; y < north; y++)
+            for (int x = west; x < east; x++)
             {
-                int west = Mathf.FloorToInt((110f + 180f) / 360f * texture.width);
-                int east = Mathf.CeilToInt((119f + 180f) / 360f * texture.width);
-                int south = Mathf.FloorToInt((6f + 90f) / 180f * texture.height);
-                int north = Mathf.CeilToInt((18f + 90f) / 180f * texture.height);
-                int left = east, right = west - 1, bottom = north, top = south - 1;
-                for (int y = south; y < north; y++)
-                for (int x = west; x < east; x++)
-                {
-                    bool smallIsland;
-                    if (pixels.IsCreated)
-                    {
-                        int offset = (y * texture.width + x) * pixelSize;
-                        smallIsland = pixels[offset] == vietnam.id && pixels[offset + 2] == byte.MaxValue;
-                    }
-                    else
-                    {
-                        Color32 pixel = texture.GetPixel(x, y);
-                        smallIsland = pixel.r == vietnam.id && pixel.b == byte.MaxValue;
-                    }
-                    if (!smallIsland) continue;
-                    left = Mathf.Min(left, x);
-                    right = Mathf.Max(right, x);
-                    bottom = Mathf.Min(bottom, y);
-                    top = Mathf.Max(top, y);
-                }
-                if (left <= right)
-                {
-                    var points = _countryFootprints[vietnam.id] ??= new List<Vector3>();
-                    float u0 = (float)left / texture.width;
-                    float u1 = (right + 1f) / texture.width;
-                    float v0 = (float)bottom / texture.height;
-                    float v1 = (top + 1f) / texture.height;
-                    points.Add(_view.MapDirection(u0, v0));
-                    points.Add(_view.MapDirection(u0, v1));
-                    points.Add(_view.MapDirection(u1, v0));
-                    points.Add(_view.MapDirection(u1, v1));
-                }
+                Color32 id = readId(x, y);
+                if (id.r != country || id.b != 255) continue;
+                left = Mathf.Min(left, x);
+                right = Mathf.Max(right, x);
+                bottom = Mathf.Min(bottom, y);
+                top = Mathf.Max(top, y);
             }
-            _sampledTexture = texture;
+            if (left > right) return;
+
+            var points = _countryFootprints[country] ??= new List<Vector3>();
+            float u0 = (float)left / width, u1 = (right + 1f) / width;
+            float v0 = (float)bottom / height, v1 = (top + 1f) / height;
+            points.Add(_view.MapDirection(u0, v0));
+            points.Add(_view.MapDirection(u0, v1));
+            points.Add(_view.MapDirection(u1, v0));
+            points.Add(_view.MapDirection(u1, v1));
         }
 
         void Focus(IReadOnlyList<Vector3> footprint, Vector3 fallbackDirection, Vector3 tappedDirection, bool country = false)
@@ -364,42 +344,14 @@ namespace ARGlobe
 
         void ReframeSelection()
         {
-            if (_controller == null || _gestures == null || _selectedDirection == Vector3.zero) return;
+            if (_selectedDirection == Vector3.zero) return;
             _controller.FocusSelection(_selectedDirection, _selectedFootprint, _tappedDirection,
                 ui.GetGlobeScreenRect(), _gestures.maxScale, _countrySelected);
         }
 
-        Texture2D ResolveIdTexture()
-        {
-            if (_idTex != null) return _idTex;
-
-            Texture2D tex = idTexture;
-            if (tex == null && _view != null && _view.globe != null)
-                tex = _view.globe.sharedMaterial.GetTexture("_IdTex") as Texture2D;
-
-            if (tex != null && !tex.isReadable)
-            {
-                if (!_idTexWarned)
-                {
-                    _idTexWarned = true;
-                    Debug.LogWarning("[ARGlobe] GlobeSelectionController: texture ID chua bat Read/Write trong import settings.");
-                }
-                return null;
-            }
-            _idTex = tex;
-            return _idTex;
-        }
-
-        static string NameVi(Country c)
-        {
-            if (c == null) return "";
-            return string.IsNullOrEmpty(c.name_vi) ? (c.name ?? "") : c.name_vi;
-        }
-
         static string RegionNameVi(string regionId)
         {
-            var r = DataStore.FindRegion(regionId);
-            return r != null && !string.IsNullOrEmpty(r.name_vi) ? r.name_vi : (regionId ?? "");
+            return DataStore.FindRegion(regionId)?.name_vi ?? regionId ?? "";
         }
 
         static InfoStat NumRow(string label, double value, string unit)

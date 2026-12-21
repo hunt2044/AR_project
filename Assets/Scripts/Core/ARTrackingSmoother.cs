@@ -24,8 +24,7 @@ namespace ARGlobe
         const float SmallAngleError = 0.8f;
         const float LargeAngleError = 7f;
 
-        Vector3 _offsetPosition;
-        Quaternion _offsetRotation;
+        Pose _offset;
         ObserverBehaviour _observer;
         Transform _filterSpace;
         Pose _filteredPose;
@@ -36,22 +35,23 @@ namespace ARGlobe
             if (trackingTarget == null)
                 trackingTarget = transform.parent;
 
-            if (trackingTarget == null ||
-                trackingTarget == transform ||
-                trackingTarget.IsChildOf(transform))
+            if (trackingTarget == null || trackingTarget.IsChildOf(transform))
             {
-                Debug.LogError(
-                    "ARTrackingSmoother: gán ImageTarget làm trackingTarget.",
-                    this
-                );
-
+                Debug.LogError("ARTrackingSmoother cần ImageTarget làm trackingTarget.", this);
                 enabled = false;
                 return;
             }
 
-            _offsetPosition = trackingTarget.InverseTransformPoint(transform.position);
-            _offsetRotation = Quaternion.Inverse(trackingTarget.rotation) * transform.rotation;
+            _offset = new Pose(trackingTarget.InverseTransformPoint(transform.position),
+                Quaternion.Inverse(trackingTarget.rotation) * transform.rotation);
             _observer = trackingTarget.GetComponent<ObserverBehaviour>();
+        }
+
+        internal static bool IsTracked(ObserverBehaviour observer)
+        {
+            if (observer == null) return true;
+            var status = observer.TargetStatus.Status;
+            return observer.isActiveAndEnabled && (status == Status.TRACKED || status == Status.EXTENDED_TRACKED);
         }
 
         void OnEnable() => ResetSmoothing();
@@ -59,8 +59,7 @@ namespace ARGlobe
         void LateUpdate()
         {
             if (trackingTarget == null) return;
-            if (_observer != null && _observer.TargetStatus.Status != Status.TRACKED &&
-                _observer.TargetStatus.Status != Status.EXTENDED_TRACKED)
+            if (!IsTracked(_observer))
             {
                 ResetSmoothing();
                 return;
@@ -74,8 +73,8 @@ namespace ARGlobe
                 ResetSmoothing();
             }
 
-            Vector3 position = trackingTarget.TransformPoint(_offsetPosition);
-            Quaternion rotation = trackingTarget.rotation * _offsetRotation;
+            Vector3 position = trackingTarget.TransformPoint(_offset.position);
+            Quaternion rotation = trackingTarget.rotation * _offset.rotation;
             if (space != null)
             {
                 position = space.InverseTransformPoint(position);

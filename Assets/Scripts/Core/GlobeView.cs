@@ -4,24 +4,16 @@ using UnityEngine;
 
 namespace ARGlobe
 {
-
     [DefaultExecutionOrder(-50)]
     public class GlobeView : MonoBehaviour
     {
         public Renderer globe;
-        [Tooltip("Sphere radius in mesh-local coordinates. Unity Sphere = 0.5")]
+        [Tooltip("Bán kính cục bộ của mesh Sphere mặc định là 0,5.")]
         public float radius = 0.5f;
-        [Tooltip("Extra longitude adjustment. Keep 0 when using an unshifted equirectangular map.")]
+        [Tooltip("Bù kinh độ nếu bản đồ bị lệch. Để 0 cho bản đồ gốc.")]
         public float lonOffsetDeg = 0f;
         [SerializeField] MeshRenderer shadowReceiver;
-        [Range(0f, 1f), Tooltip("Độ đậm của bóng trên marker. Đặt 0 để tắt bóng.")]
-        public float shadowOpacity = 0.42f;
-
-        [Range(0f, 0.8f), Tooltip("Đặt 0 để bóng nằm ngay dưới tâm quả cầu. Tăng để đèn chiếu chéo từ trên bên phải.")]
-        public float lightSlant = 0f;
-
         const float MarkerShadowDistance = 3f;
-        static readonly int ShadowOpacityId = Shader.PropertyToID("_Opacity");
         static readonly int PaletteId = Shader.PropertyToID("_Palette");
         static readonly int HighlightId = Shader.PropertyToID("_Highlight");
         static readonly int ContinentsId = Shader.PropertyToID("_ContinentsOn");
@@ -38,25 +30,12 @@ namespace ARGlobe
         Vector3 _eastMeridian;
         Vuforia.ObserverBehaviour _observer;
         ARGestureController _gestures;
-        Light _sun;
-        Quaternion _initialSunRotation;
-        bool _aimedSun;
         float _previousShadowDistance;
         bool _enabledSoftShadows;
-        MaterialPropertyBlock _shadowProperties;
-        float _shadowHalfSize;
+        bool _shadowActive;
 
-        internal bool CanInteract
-        {
-            get
-            {
-                if (globe == null || !globe.enabled || !globe.gameObject.activeInHierarchy) return false;
-                if (_observer == null) return true;
-                var status = _observer.TargetStatus.Status;
-                return _observer.isActiveAndEnabled &&
-                    (status == Vuforia.Status.TRACKED || status == Vuforia.Status.EXTENDED_TRACKED);
-            }
-        }
+        internal bool IsVisible => globe != null && globe.enabled && globe.gameObject.activeInHierarchy;
+        internal bool CanInteract => IsVisible && ARTrackingSmoother.IsTracked(_observer);
 
         void Awake()
         {
@@ -73,82 +52,26 @@ namespace ARGlobe
                 wrapMode = TextureWrapMode.Clamp
             };
             _mat.SetTexture(PaletteId, _palette);
-            ClearPalette();
             Apply();
             SetHighlight(-1);
-            InitializeShadow(RenderSettings.sun);
+            if (shadowReceiver != null) shadowReceiver.enabled = false;
         }
 
-        void InitializeShadow(Light sun)
+        void SetShadowVisible(bool active)
         {
-            if (shadowReceiver == null) return;
-            shadowReceiver.enabled = false;
-            if (sun == null || sun.type != LightType.Directional) return;
-
-            var material = shadowReceiver.sharedMaterial;
-            _shadowHalfSize = shadowReceiver.localBounds.extents.x;
-            if (shadowReceiver.transform.parent == null || _shadowHalfSize <= 0f ||
-                material == null || material.shader == null || !material.shader.isSupported ||
-                !material.HasProperty(ShadowOpacityId))
-            {
-                Debug.LogWarning("GlobeView: mặt nhận bóng chưa được cấu hình đúng.", this);
-                return;
-            }
-
-            _sun = sun;
-            _initialSunRotation = sun.transform.rotation;
-            _shadowProperties = new MaterialPropertyBlock();
-        }
-
-        void UpdateShadow(bool visible, Camera camera)
-        {
-            if (shadowReceiver == null) return;
-            bool lit = visible && camera != null && _sun != null && _sun.isActiveAndEnabled;
-            shadowReceiver.enabled = lit && shadowOpacity > 0f && _sun.intensity > 0f &&
-                _sun.shadows != LightShadows.None && _sun.shadowStrength > 0f &&
-                QualitySettings.shadows != ShadowQuality.Disable;
-            SetMarkerShadowQuality(shadowReceiver.enabled);
-            if (!lit)
-            {
-                RestoreSun();
-                return;
-            }
-
-            Transform plane = shadowReceiver.transform.parent;
-            Vector3 up = plane.up;
-            Vector3 toLight = up;
-            if (lightSlant > 0f)
-            {
-                Vector3 upperRight = (camera.transform.right + 0.55f * camera.transform.up).normalized;
-                toLight = (up + lightSlant * Vector3.ProjectOnPlane(upperRight, up)).normalized;
-            }
-            _sun.transform.rotation = Quaternion.FromToRotation(Vector3.forward, -toLight);
-            _aimedSun = true;
-            if (!shadowReceiver.enabled) return;
-
-            Vector3 center = globe.transform.position;
-            float r = radius * Mathf.Abs(globe.transform.lossyScale.x);
-            float height = Vector3.Dot(center - plane.position, up);
-            float incidence = Vector3.Dot(toLight, up);
-            shadowReceiver.transform.position = center - (height / incidence) * toLight + 0.0005f * up;
-            float extent = 1.5f * r / (incidence * Mathf.Max(0.0001f, Mathf.Abs(plane.lossyScale.x)));
-            float scale = extent / _shadowHalfSize;
-            shadowReceiver.transform.localScale = new Vector3(scale, 1f, scale);
-            _shadowProperties.SetFloat(ShadowOpacityId, shadowOpacity);
-            shadowReceiver.SetPropertyBlock(_shadowProperties);
-        }
-
-        void SetMarkerShadowQuality(bool active)
-        {
+            if (shadowReceiver != null) shadowReceiver.enabled = active;
+            else active = false;
+            if (_shadowActive == active) return;
+            _shadowActive = active;
             if (active)
             {
-                if (!Application.isPlaying) return;
                 if (QualitySettings.shadowDistance > MarkerShadowDistance)
                 {
                     _previousShadowDistance = QualitySettings.shadowDistance;
                     QualitySettings.shadowDistance = MarkerShadowDistance;
                 }
-                if (_sun.shadows == LightShadows.Soft && QualitySettings.shadows == ShadowQuality.HardOnly)
+                if (QualitySettings.shadows == ShadowQuality.HardOnly &&
+                    RenderSettings.sun != null && RenderSettings.sun.shadows == LightShadows.Soft)
                 {
                     _enabledSoftShadows = true;
                     QualitySettings.shadows = ShadowQuality.All;
@@ -163,24 +86,9 @@ namespace ARGlobe
             _enabledSoftShadows = false;
         }
 
-        void RestoreSun()
-        {
-            if (_aimedSun && _sun != null) _sun.transform.rotation = _initialSunRotation;
-            _aimedSun = false;
-        }
+        void OnDisable() => SetShadowVisible(false);
 
-        void OnDisable()
-        {
-            if (shadowReceiver != null) shadowReceiver.enabled = false;
-            SetMarkerShadowQuality(false);
-            RestoreSun();
-        }
-
-        public void ClearPalette()
-        {
-            for (int i = 0; i < _colors.Length; i++)
-                _colors[i] = new Color32(0, 0, 0, 0);
-        }
+        public void ClearPalette() => Array.Clear(_colors, 0, _colors.Length);
 
         public void SetMapColor(int id, Color color)
         {
@@ -217,9 +125,9 @@ namespace ARGlobe
         void LateUpdate()
         {
             bool visible = CanInteract;
-            Camera camera = _gestures != null && _gestures.viewCamera != null ? _gestures.viewCamera : Camera.main;
+            Camera camera = _gestures != null ? _gestures.ViewCamera : Camera.main;
             if (visible && _gestures != null && camera != null) ClampZoom(camera);
-            UpdateShadow(visible, camera);
+            SetShadowVisible(visible && camera != null);
         }
 
         void ClampZoom(Camera camera)
@@ -232,8 +140,9 @@ namespace ARGlobe
         internal float LimitZoomBeforeNearClip(Camera camera, float maximum)
         {
             float depth = camera.WorldToScreenPoint(globe.transform.position).z - camera.nearClipPlane;
-            return depth > 0f && RadiusAtUnitScale > 0f
-                ? Mathf.Min(maximum, 0.9f * depth / RadiusAtUnitScale)
+            float worldRadius = RadiusAtUnitScale;
+            return depth > 0f && worldRadius > 0f
+                ? Mathf.Min(maximum, 0.9f * depth / worldRadius)
                 : maximum;
         }
 
@@ -280,16 +189,12 @@ namespace ARGlobe
 
         void CacheMesh()
         {
-            if (globe == null) globe = GetComponent<Renderer>();
-            if (globe == null)
-                throw new InvalidOperationException("GlobeView: missing Renderer.");
-
             MeshFilter mf = globe.GetComponent<MeshFilter>();
             if (mf == null || mf.sharedMesh == null)
                 throw new InvalidOperationException("GlobeView: Renderer needs a MeshFilter and Sphere mesh.");
 
             Mesh mesh = mf.sharedMesh;
-            if (_cachedMesh == mesh && _vertices != null) return;
+            if (_cachedMesh == mesh && _vertices?.Length == mesh.vertexCount) return;
             if (!mesh.isReadable)
                 throw new InvalidOperationException("GlobeView: mesh is not readable. Enable mesh Read/Write in model import settings.");
 
@@ -319,26 +224,18 @@ namespace ARGlobe
                 Vector2 b = _uvs[ib];
                 Vector2 c = _uvs[ic];
 
-                if (p.x < Mathf.Min(a.x, Mathf.Min(b.x, c.x)) - eps ||
-                    p.x > Mathf.Max(a.x, Mathf.Max(b.x, c.x)) + eps ||
-                    p.y < Mathf.Min(a.y, Mathf.Min(b.y, c.y)) - eps ||
-                    p.y > Mathf.Max(a.y, Mathf.Max(b.y, c.y)) + eps)
-                    continue;
-
                 Vector2 ab = b - a;
                 Vector2 ac = c - a;
                 Vector2 ap = p - a;
-                float det = ab.x * ac.y - ab.y * ac.x;
-                if (Mathf.Abs(det) < 1e-12f) continue;
+                float area = ab.x * ac.y - ab.y * ac.x;
+                if (Mathf.Abs(area) < 1e-12f) continue;
 
-                float wb = (ap.x * ac.y - ap.y * ac.x) / det;
-                float wc = (ab.x * ap.y - ab.y * ap.x) / det;
+                float wb = (ap.x * ac.y - ap.y * ac.x) / area;
+                float wc = (ab.x * ap.y - ab.y * ap.x) / area;
                 float wa = 1f - wb - wc;
                 if (wa < -eps || wb < -eps || wc < -eps) continue;
 
-                Vector3 local = wa * _vertices[ia]
-                              + wb * _vertices[ib]
-                              + wc * _vertices[ic];
+                Vector3 local = wa * _vertices[ia] + wb * _vertices[ib] + wc * _vertices[ic];
                 return local.normalized * radius;
             }
 

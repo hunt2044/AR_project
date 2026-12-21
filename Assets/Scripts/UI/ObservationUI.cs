@@ -13,86 +13,123 @@ namespace ARGlobe
     }
 
     [RequireComponent(typeof(Canvas))]
-    public partial class ObservationUI : MonoBehaviour
+    public class ObservationUI : MonoBehaviour
     {
-        [Header("Tham chieu")]
+        [Header("Tham chiếu")]
         public LayerManager layerManager;
-        [Tooltip("Assets/Fonts/Barlow-Regular.ttf. Để trống để dùng font mặc định của Unity.")]
-        public Font fontRegular;
-        [Tooltip("Assets/Fonts/Barlow-SemiBold.ttf")]
-        public Font fontSemiBold;
-        [Tooltip("Assets/Fonts/IBMPlexMono-Medium.ttf cho chữ số.")]
-        public Font fontMono;
+        [SerializeField] RectTransform _root;
+        [SerializeField] CanvasGroup _cityLabels;
+        [SerializeField] Text _cityLabelTemplate;
+        [SerializeField] Sprite _circle;
+        [SerializeField] Layout _portraitLayout, _landscapeLayout;
 
-        [Header("Bo cuc")]
-        [Tooltip("Phong to / thu nho toan bo UI.")]
-        [Range(0.6f, 1.6f)] public float uiScale = 1f;
-        [Tooltip("Man hinh ngang: ti le chieu rong khung Lop tren ca hang.")]
-        [Range(0.25f, 0.6f)] public float landscapeSheetRatio = 0.38f;
-        [Tooltip("Man hinh ngang: chieu rong toi da cua hang (don vi canvas, cao chuan 1080).")]
-        public float landscapeMaxRowWidth = 1800f;
-        [Tooltip("Man hinh ngang: the thong tin cao toi da = chieu cao khung Lop x he so nay; dai hon thi cuon.")]
+        [Header("Chiều cao tối đa của thẻ")]
         [Range(1f, 2f)] public float landscapeCardMaxHeightRatio = 1.3f;
-        [Tooltip("Man hinh doc: the thong tin cao toi da = chieu cao vung an toan x he so nay; dai hon thi cuon.")]
         [Range(0.2f, 0.6f)] public float portraitCardMaxHeightRatio = 0.36f;
 
-        [Header("Mau")]
-        public Color accentColor = new Color(1f, 0.353f, 0.122f);
+        [Serializable]
+        sealed class Layout
+        {
+            public RectTransform root, hint, sheet, card, header, headerLine;
+            public Image hintLedImage, titleSwatch;
+            public Button close;
+            public Text sheetIndex, title, subtitle, note;
+            public Dropdown dropdown;
+            public ScrollRect scrollRect;
+            public GridLayoutGroup rowsGrid;
+            public VerticalLayoutGroup statsLayout;
+            public float headerGap, minScrollHeight;
+
+            [Header("Mẫu trong Templates")]
+            public LayoutElement legendRow, divider;
+            public Image frameTemplate;
+            public Button nearbyTemplate;
+            public Text nearbyTitle, statLabel, statValue, statUnit;
+            public HorizontalLayoutGroup statRow;
+            public VerticalLayoutGroup statCell;
+
+            [Header("Tìm kiếm")]
+            public RectTransform searchButton, searchPanel, searchList;
+            public Button cancelSearch;
+            public InputField query;
+            public ScrollRect results;
+            public Text message;
+            public SearchRow[] searchRows;
+        }
+
+        [Serializable]
+        sealed class SearchRow
+        {
+            public RectTransform rect;
+            public Text title, detail;
+            [NonSerialized] public int index;
+        }
 
         public event Action InfoClosed;
         internal event Action<CityRef> NearbyCitySelected;
         internal event Action ScreenLayoutChanged;
 
-        static readonly Color CPanel = Color.white;
-        static readonly Color CInk   = DataStore.ParseColor("#121416");
-        static readonly Color CMuted = DataStore.ParseColor("#5E6368");
-        static readonly Color CHair  = DataStore.ParseColor("#D5D8DB");
-        static readonly Color CHover = DataStore.ParseColor("#EEF0F1");
-        static readonly Color CHintBg = new Color(0.071f, 0.078f, 0.086f, 0.94f);
+        internal event Func<GlobeSearch.Result, bool> SearchSelected;
+        internal CanvasGroup CityLabels => _cityLabels;
+        internal bool SearchOpen => _ui.searchPanel.gameObject.activeSelf;
 
-        CanvasScaler _scaler;
-        internal CanvasGroup CityLabels { get; private set; }
-        RectTransform _root, _hint, _hintLed, _card, _sheet, _sheetLed, _scroll, _content, _rows, _stats,
-                      _headerLine, _close, _closeIcon, _ddMarker, _ddSep, _itemLine;
-        Text _hintText, _title, _subtitle, _note, _sheetLabel, _sheetIndex;
-        Image _hintLedImg, _titleSwatch;
-        readonly List<Image> _frames = new List<Image>();
+        Layout _ui;
+        bool Portrait => _ui == _portraitLayout;
+        RectTransform Rows => (RectTransform)_ui.rowsGrid.transform;
+        RectTransform Stats => (RectTransform)_ui.statsLayout.transform;
         readonly Vector3[] _panelCorners = new Vector3[4];
-        ScrollRect _scrollRect;
-        GridLayoutGroup _rowsGrid;
-        VerticalLayoutGroup _contentLayout, _statsLayout;
-        Dropdown _dropdown;
 
         bool _trackingFound;
         bool _infoMode;
         string _infoTitle = "", _infoSubtitle = "", _infoBody = "";
         Color? _infoColor;
-        readonly List<InfoStat> _infoStats = new List<InfoStat>();
+        IReadOnlyList<InfoStat> _infoStats;
         IReadOnlyList<CityRef> _nearby;
-        bool _portrait = true;
-        float _m = 2.7f;
-        float _cardMaxH, _cardMinH;
-        int _legendCols = 1;
         Rect _lastSafe;
         Vector2Int _lastScreen;
+        readonly List<GlobeSearch.Result> _matches = new();
+        GlobeSearch _search;
+        float _rowHeight, _keyboardHeight;
+        GlobeSearch.Result _waiting;
+        bool _cancelRequested;
 
         void Awake()
         {
-            Build();
-            BuildSearch();
+            _ui = Screen.height >= Screen.width ? _portraitLayout : _landscapeLayout;
+            Bind(_portraitLayout);
+            Bind(_landscapeLayout);
+        }
+
+        void Bind(Layout layout)
+        {
+            layout.searchPanel.gameObject.SetActive(false);
+            layout.legendRow.transform.parent.gameObject.SetActive(false);
+            layout.sheet.gameObject.SetActive(true);
+            layout.searchButton.gameObject.SetActive(true);
+            layout.root.gameObject.SetActive(layout == _ui);
+            layout.close.onClick.AddListener(CloseInfo);
+            layout.dropdown.onValueChanged.AddListener(OnDropdownChanged);
+            layout.searchButton.GetComponent<Button>().onClick.AddListener(OpenSearch);
+            layout.cancelSearch.onClick.AddListener(CloseSearch);
+            layout.query.onValueChanged.AddListener(FindPlaces);
+            layout.query.onEndEdit.AddListener(_ => _cancelRequested = layout.query.wasCanceled);
+            layout.results.onValueChanged.AddListener(_ => BindRows());
+            foreach (var row in layout.searchRows)
+                row.rect.GetComponent<Button>().onClick.AddListener(() => Choose(row.index));
         }
 
         void Start()
         {
-            if (layerManager == null) layerManager = FindAnyObjectByType<LayerManager>();
-            if (layerManager != null)
+            if (layerManager == null)
             {
-                layerManager.ViewChanged += OnViewChanged;
-                layerManager.LegendChanged += OnLegendChanged;
-                PopulateDropdown();
+                Debug.LogError("ObservationUI cần LayerManager.", this);
+                enabled = false;
+                return;
             }
-            else Debug.LogWarning("[ARGlobe] ObservationUI: chua gan LayerManager.");
-
+            layerManager.ViewChanged += OnViewChanged;
+            layerManager.LegendChanged += OnLegendChanged;
+            PopulateDropdown(_portraitLayout.dropdown);
+            PopulateDropdown(_landscapeLayout.dropdown);
             ApplyLayout();
         }
 
@@ -103,22 +140,17 @@ namespace ARGlobe
 
             UpdateSearch();
 
-            if (_hintLedImg != null && _hint.gameObject.activeSelf)
-            {
-                var c = accentColor;
-                c.a = Mathf.Repeat(Time.unscaledTime, 1f) < 0.6f ? 1f : 0.25f;
-                _hintLedImg.color = c;
-            }
+            if (_ui.hint.gameObject.activeSelf)
+                _ui.hintLedImage.canvasRenderer.SetAlpha(Mathf.Repeat(Time.unscaledTime, 1f) < 0.6f ? 1f : 0.25f);
         }
 
         void LateUpdate()
         {
-            if (!SearchOpen && layerManager != null) layerManager.UpdateCityLabels(this);
+            if (!SearchOpen) layerManager.UpdateCityLabels(this);
         }
 
         void OnDestroy()
         {
-            if (_dropdown != null) _dropdown.onValueChanged.RemoveListener(OnDropdownChanged);
             if (layerManager != null)
             {
                 layerManager.ViewChanged -= OnViewChanged;
@@ -126,7 +158,7 @@ namespace ARGlobe
             }
         }
 
-        public void ShowInfo(string title, string subtitle, IList<InfoStat> stats, string body,
+        public void ShowInfo(string title, string subtitle, IReadOnlyList<InfoStat> stats, string body,
             Color? color = null, IReadOnlyList<CityRef> nearby = null)
         {
             _infoMode = true;
@@ -135,8 +167,7 @@ namespace ARGlobe
             _infoBody = body ?? "";
             _infoColor = color;
             _nearby = nearby;
-            _infoStats.Clear();
-            if (stats != null) _infoStats.AddRange(stats);
+            _infoStats = stats;
             RefreshCard();
         }
 
@@ -144,11 +175,11 @@ namespace ARGlobe
         {
             if (updateLayout) Canvas.ForceUpdateCanvases();
             Rect available = Screen.safeArea;
-            float panelTop = Mathf.Max(PanelTop(_card), PanelTop(_sheet));
+            float panelTop = Mathf.Max(PanelTop(_ui.card), PanelTop(_ui.sheet));
             available.yMin = Mathf.Clamp(panelTop, available.yMin, available.yMax);
-            if (_searchButton != null && _searchButton.gameObject.activeInHierarchy)
+            if (_ui.searchButton.gameObject.activeInHierarchy)
             {
-                _searchButton.GetWorldCorners(_panelCorners);
+                _ui.searchButton.GetWorldCorners(_panelCorners);
                 float searchBottom = RectTransformUtility.WorldToScreenPoint(null, _panelCorners[0]).y;
                 available.yMax = Mathf.Clamp(searchBottom, available.yMin, available.yMax);
             }
@@ -157,7 +188,7 @@ namespace ARGlobe
 
         float PanelTop(RectTransform panel)
         {
-            if (panel == null || !panel.gameObject.activeInHierarchy) return 0f;
+            if (!panel.gameObject.activeInHierarchy) return 0f;
             panel.GetWorldCorners(_panelCorners);
             return RectTransformUtility.WorldToScreenPoint(null, _panelCorners[1]).y;
         }
@@ -167,14 +198,13 @@ namespace ARGlobe
             if (!_infoMode) return;
             _infoMode = false;
             _nearby = null;
-            _infoStats.Clear();
+            _infoStats = null;
             RefreshCard();
             InfoClosed?.Invoke();
         }
 
         void OnDropdownChanged(int index)
         {
-            if (layerManager == null) return;
             var views = layerManager.Views;
             if (index >= 0 && index < views.Count)
                 layerManager.SetView(views[index].id);
@@ -183,18 +213,18 @@ namespace ARGlobe
         public void OnTrackingFound()
         {
             _trackingFound = true;
-            if (_hint != null) _hint.gameObject.SetActive(false);
+            if (_ui != null) _ui.hint.gameObject.SetActive(false);
         }
 
         public void OnTrackingLost()
         {
             _trackingFound = false;
-            if (_hint != null) _hint.gameObject.SetActive(!SearchOpen);
+            if (_ui != null) _ui.hint.gameObject.SetActive(!SearchOpen);
         }
 
         void OnViewChanged(ObservationView v)
         {
-            if (v != null) SyncDropdown(v.id);
+            SyncDropdown(v.id);
             if (_infoMode) CloseInfo();
             else RefreshCard();
         }
@@ -204,204 +234,22 @@ namespace ARGlobe
             if (!_infoMode) RefreshCard();
         }
 
-        void Build()
+        void PopulateDropdown(Dropdown dropdown)
         {
-            _scaler = GetComponent<CanvasScaler>();
-            if (_scaler == null) _scaler = gameObject.AddComponent<CanvasScaler>();
-            if (GetComponent<GraphicRaycaster>() == null) gameObject.AddComponent<GraphicRaycaster>();
-
-            _root = NewRect("ARGlobeUI", transform);
-            Stretch(_root);
-
-            var cityLabels = NewRect("City Labels", _root);
-            Stretch(cityLabels);
-            cityLabels.gameObject.AddComponent<Canvas>();
-            CityLabels = cityLabels.gameObject.AddComponent<CanvasGroup>();
-            CityLabels.blocksRaycasts = false;
-            cityLabels.gameObject.SetActive(false);
-
-            _hint = NewRect("Hint", _root);
-            AddImage(_hint, CHintBg, false);
-            _hintLed = NewRect("Led", _hint);
-            _hintLedImg = AddImage(_hintLed, accentColor, false);
-            _hintText = NewText("Text", _hint, Color.white, TextAnchor.MiddleCenter);
-            Stretch(_hintText.rectTransform);
-            _hintText.text = Upper("Hướng camera vào thẻ đánh dấu");
-            _hint.gameObject.SetActive(!_trackingFound);
-
-            _card = NewRect("InfoCard", _root);
-            AddImage(_card, CPanel, true);
-
-            _title = NewText("Title", _card, CInk, TextAnchor.UpperLeft);
-            var swatch = NewRect("SelectedRegionColor", _card);
-            _titleSwatch = AddImage(swatch, Color.white, false);
-            AddFrame(swatch);
-            _subtitle = NewText("Subtitle", _card, CMuted, TextAnchor.UpperLeft);
-            _headerLine = NewRect("HeaderLine", _card);
-            AddImage(_headerLine, CHair, false);
-
-            _close = NewRect("Close", _card);
-            var closeBackground = AddImage(_close, CPanel, true);
-            var btn = _close.gameObject.AddComponent<Button>();
-            btn.targetGraphic = closeBackground;
-            var cb = btn.colors;
-            cb.normalColor = Color.white; cb.highlightedColor = CHover; cb.pressedColor = CHair; cb.selectedColor = Color.white;
-            btn.colors = cb;
-            btn.onClick.AddListener(CloseInfo);
-            AddFrame(_close);
-            _closeIcon = NewRect("Icon", _close);
-            var ci = AddImage(_closeIcon, CInk, false);
-            ci.sprite = UISprites.Close; ci.type = Image.Type.Simple; ci.preserveAspect = true;
-            _closeIcon.anchorMin = _closeIcon.anchorMax = new Vector2(0.5f, 0.5f);
-
-            _scroll = NewRect("Scroll", _card);
-            AddImage(_scroll, new Color(1f, 1f, 1f, 0f), true);
-            _scroll.gameObject.AddComponent<RectMask2D>();
-            _scrollRect = _scroll.gameObject.AddComponent<ScrollRect>();
-            _scrollRect.horizontal = false;
-            _scrollRect.vertical = true;
-            _scrollRect.movementType = ScrollRect.MovementType.Clamped;
-            _scrollRect.inertia = true;
-            _scrollRect.scrollSensitivity = 20f;
-
-            _content = NewRect("Content", _scroll);
-            _content.anchorMin = new Vector2(0f, 1f);
-            _content.anchorMax = new Vector2(1f, 1f);
-            _content.pivot = new Vector2(0.5f, 1f);
-            _content.anchoredPosition = Vector2.zero;
-            _content.sizeDelta = Vector2.zero;
-            _contentLayout = AddVerticalLayout(_content);
-            var fit = _content.gameObject.AddComponent<ContentSizeFitter>();
-            fit.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-            fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            _scrollRect.viewport = _scroll;
-            _scrollRect.content = _content;
-
-            _rows = NewRect("Rows", _content);
-            _rowsGrid = _rows.gameObject.AddComponent<GridLayoutGroup>();
-            _rowsGrid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            _rowsGrid.startAxis = GridLayoutGroup.Axis.Horizontal;
-            _rowsGrid.childAlignment = TextAnchor.UpperLeft;
-
-            _stats = NewRect("Stats", _content);
-            _statsLayout = AddVerticalLayout(_stats);
-            _note = NewText("Note", _content, CMuted, TextAnchor.UpperLeft);
-
-            AddFrame(_card);
-
-            _sheet = NewRect("LayerSheet", _root);
-            AddImage(_sheet, CPanel, true);
-            _sheetLed = NewRect("Led", _sheet);
-            AddImage(_sheetLed, accentColor, false);
-            _sheetLabel = NewText("Label", _sheet, CMuted, TextAnchor.MiddleLeft);
-            _sheetLabel.text = Upper("Lớp thông tin");
-            _sheetIndex = NewText("Index", _sheet, CMuted, TextAnchor.MiddleRight);
-            _dropdown = BuildDropdown(_sheet);
-            AddFrame(_sheet);
-        }
-
-        Dropdown BuildDropdown(RectTransform parent)
-        {
-            var res = new DefaultControls.Resources { dropdown = UISprites.Chevron };
-            var go = DefaultControls.CreateDropdown(res);
-            go.name = "LayerDropdown";
-            go.transform.SetParent(parent, false);
-            var dd = go.GetComponent<Dropdown>();
-            dd.alphaFadeSpeed = 0f;
-
-            var bg = go.GetComponent<Image>();
-            bg.sprite = null;
-            bg.type = Image.Type.Simple;
-            bg.color = CPanel;
-            bg.raycastTarget = true;
-            var cbd = dd.colors;
-            cbd.normalColor = Color.white; cbd.highlightedColor = Color.white; cbd.pressedColor = CHover; cbd.selectedColor = Color.white;
-            dd.colors = cbd;
-            AddFrame((RectTransform)go.transform);
-
-            _ddMarker = NewRect("Marker", go.transform);
-            AddImage(_ddMarker, accentColor, false);
-            _ddSep = NewRect("Separator", go.transform);
-            AddImage(_ddSep, CInk, false);
-
-            if (dd.captionText != null) { dd.captionText.color = CInk; dd.captionText.alignment = TextAnchor.MiddleLeft; }
-            var arrow = go.transform.Find("Arrow");
-            if (arrow != null)
-            {
-                var ai = arrow.GetComponent<Image>();
-                if (ai != null) { ai.sprite = UISprites.Chevron; ai.color = CInk; ai.preserveAspect = true; }
-            }
-
-            var tpl = dd.template;
-            if (tpl != null)
-            {
-                var ti = tpl.GetComponent<Image>();
-                if (ti != null) { ti.sprite = null; ti.type = Image.Type.Simple; ti.color = CPanel; }
-                var sr = tpl.GetComponent<ScrollRect>();
-                if (sr != null && sr.verticalScrollbar != null)
-                {
-                    var bar = sr.verticalScrollbar.gameObject;
-                    sr.verticalScrollbar = null;
-                    Destroy(bar);
-                }
-                var vp = tpl.Find("Viewport");
-                if (vp != null)
-                {
-                    var vi = vp.GetComponent<Image>();
-                    if (vi != null) { vi.sprite = null; vi.type = Image.Type.Simple; vi.color = Color.white; }
-                }
-                AddFrame(tpl);
-            }
-            if (dd.itemText != null)
-            {
-                dd.itemText.color = CInk;
-                var item = dd.itemText.transform.parent;
-                var toggle = item != null ? item.GetComponent<Toggle>() : null;
-                if (toggle != null)
-                {
-                    var ib = toggle.targetGraphic as Image;
-                    if (ib != null) { ib.sprite = null; ib.type = Image.Type.Simple; ib.color = CHover; }
-                    var cb = toggle.colors;
-                    cb.normalColor = new Color(1f, 1f, 1f, 0f);
-                    cb.highlightedColor = Color.white;
-                    cb.pressedColor = Color.white;
-                    cb.selectedColor = new Color(1f, 1f, 1f, 0f);
-                    cb.colorMultiplier = 1f;
-                    cb.fadeDuration = 0.05f;
-                    toggle.colors = cb;
-                    var mark = toggle.graphic as Image;
-                    if (mark != null) { mark.sprite = null; mark.type = Image.Type.Simple; mark.color = accentColor; }
-                    _itemLine = NewRect("Item Line", item);
-                    AddImage(_itemLine, CHair, false);
-                }
-            }
-
-            dd.ClearOptions();
-            dd.onValueChanged.AddListener(OnDropdownChanged);
-            return dd;
-        }
-
-        void PopulateDropdown()
-        {
-            if (_dropdown == null || layerManager == null) return;
-            var options = new List<string>();
-            var views = layerManager.Views;
-            for (int i = 0; i < views.Count; i++) options.Add(views[i].label);
-            _dropdown.AddOptions(options);
-            SyncDropdown(layerManager.CurrentViewId);
+            dropdown.ClearOptions();
+            foreach (var view in layerManager.Views)
+                dropdown.options.Add(new Dropdown.OptionData(view.label));
         }
 
         void SyncDropdown(string viewId)
         {
-            if (_dropdown == null || layerManager == null) return;
             var views = layerManager.Views;
             int index = 0;
             for (int i = 0; i < views.Count; i++)
                 if (views[i].id == viewId) { index = i; break; }
-            _dropdown.SetValueWithoutNotify(index);
-            _dropdown.RefreshShownValue();
-            if (_sheetIndex != null)
-                _sheetIndex.text = (index + 1).ToString("00") + " / " + Mathf.Max(1, views.Count).ToString("00");
+            _ui.dropdown.SetValueWithoutNotify(index);
+            _ui.dropdown.RefreshShownValue();
+            _ui.sheetIndex.text = $"{index + 1:00} / {views.Count:00}";
         }
 
         void ApplyLayout()
@@ -410,510 +258,285 @@ namespace ARGlobe
             _lastSafe = Screen.safeArea;
             if (Screen.width <= 0 || Screen.height <= 0) return;
 
-            _portrait = Screen.height >= Screen.width;
-            _scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            _scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            _scaler.referenceResolution = _portrait ? new Vector2(1080f, 1920f) : new Vector2(1920f, 1080f);
-            _scaler.matchWidthOrHeight = _portrait ? 0f : 1f;
-            _scaler.referencePixelsPerUnit = 100f;
-            float unitsPerPx = _portrait ? 1080f / Screen.width : 1080f / Screen.height;
+            _root.anchorMin = _lastSafe.min / (Vector2)_lastScreen;
+            _root.anchorMax = _lastSafe.max / (Vector2)_lastScreen;
+            var next = Screen.height >= Screen.width ? _portraitLayout : _landscapeLayout;
+            if (next != _ui) SwitchLayout(next);
 
-            Rect safe = _lastSafe;
-            _root.anchorMin = new Vector2(safe.xMin / Screen.width, safe.yMin / Screen.height);
-            _root.anchorMax = new Vector2(safe.xMax / Screen.width, safe.yMax / Screen.height);
-            _root.offsetMin = Vector2.zero;
-            _root.offsetMax = Vector2.zero;
-            float safeW = safe.width * unitsPerPx;
-            float safeH = safe.height * unitsPerPx;
-
-            float M = (_portrait ? 2.7f : 2.3f) * uiScale;
-            _m = M;
-            float line = Mathf.Max(2f, 1.5f * M);
-            foreach (var f in _frames) UISprites.SetFrame(f, line);
-
-            float edge = 8f * M;
-            float padX = 20f * M;
-            float topPad = 18f * M;
-            float labelH = 14f * M;
-            float labelGap = 10f * M;
-            float ddH = 44f * M;
-            float botPad = 18f * M;
-            float sheetH = topPad + labelH + labelGap + ddH + botPad;
-            float sheetW, cardW;
-
-            if (_portrait)
-            {
-                sheetW = safeW - 2f * edge;
-                cardW = sheetW - 2f * padX;
-                Place(_sheet, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, edge), new Vector2(sheetW, sheetH));
-                Place(_card, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, edge + sheetH + 12f * M), new Vector2(cardW, 100f));
-                _cardMaxH = safeH * portraitCardMaxHeightRatio;
-                _cardMinH = 0f;
-                _legendCols = 1;
-            }
-            else
-            {
-                float gap = 12f * M;
-                float rowW = Mathf.Min(safeW - 2f * edge, landscapeMaxRowWidth * uiScale);
-                sheetW = rowW * landscapeSheetRatio;
-                cardW = rowW - sheetW - gap;
-                float left = -rowW * 0.5f;
-                Place(_sheet, new Vector2(0.5f, 0f), Vector2.zero, new Vector2(left, edge), new Vector2(sheetW, sheetH));
-                Place(_card, new Vector2(0.5f, 0f), Vector2.zero, new Vector2(left + sheetW + gap, edge), new Vector2(cardW, sheetH));
-                _cardMaxH = sheetH * landscapeCardMaxHeightRatio;
-                _cardMinH = sheetH;
-                _legendCols = 2;
-            }
-
-            float led = 6f * M;
-            Place(_sheetLed, new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(padX, -topPad - labelH * 0.5f), new Vector2(led, led));
-            var lr = _sheetLabel.rectTransform;
-            Place(lr, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(padX + led + 8f * M, -topPad), new Vector2(sheetW * 0.6f, labelH));
-            SetFont(_sheetLabel, FontKind.SemiBold, 11.5f * M);
-            var ir = _sheetIndex.rectTransform;
-            Place(ir, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-padX, -topPad), new Vector2(sheetW * 0.3f, labelH));
-            SetFont(_sheetIndex, FontKind.Mono, 11f * M);
-
-            var ddRt = _dropdown.GetComponent<RectTransform>();
-            ddRt.anchorMin = new Vector2(0f, 0f);
-            ddRt.anchorMax = new Vector2(1f, 0f);
-            ddRt.pivot = new Vector2(0.5f, 0f);
-            ddRt.sizeDelta = new Vector2(-2f * padX, ddH);
-            ddRt.anchoredPosition = new Vector2(0f, botPad);
-            StyleDropdown(ddH, M, line);
-
-            LayoutSearch(safeW, M, edge);
-
-            float hintH = 34f * M;
-            Place(_hint, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -edge * 2f),
-                new Vector2(Mathf.Min(safeW - 2f * edge - 104f * M, 300f * M), hintH));
-            Place(_hintLed, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(12f * M, 0f), new Vector2(6f * M, 6f * M));
-            _hintText.rectTransform.offsetMin = new Vector2(24f * M, 0f);
-            _hintText.rectTransform.offsetMax = new Vector2(-12f * M, 0f);
-            SetFont(_hintText, FontKind.SemiBold, 12f * M);
-
-            float closeS = 28f * M;
-            _close.sizeDelta = new Vector2(closeS, closeS);
-            _closeIcon.sizeDelta = new Vector2(closeS * 0.6f, closeS * 0.6f);
-            _closeIcon.anchoredPosition = Vector2.zero;
-
-            RefreshCard();
+            _rowHeight = _ui.searchRows[0].rect.rect.height;
+            _ui.hint.gameObject.SetActive(!_trackingFound && !SearchOpen);
+            SyncDropdown(layerManager.CurrentViewId);
+            Canvas.ForceUpdateCanvases();
+            if (SearchOpen) ResizeResults();
+            else RefreshCard();
             ScreenLayoutChanged?.Invoke();
         }
 
-        void StyleDropdown(float ddH, float M, float line)
+        void SwitchLayout(Layout next)
         {
-            float cell = ddH;
-            float marker = 8f * M;
-            Place(_ddMarker, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(14f * M, 0f), new Vector2(marker, marker));
-            _ddSep.anchorMin = new Vector2(1f, 0f);
-            _ddSep.anchorMax = new Vector2(1f, 1f);
-            _ddSep.pivot = new Vector2(0.5f, 0.5f);
-            _ddSep.sizeDelta = new Vector2(line, 0f);
-            _ddSep.anchoredPosition = new Vector2(-cell, 0f);
+            bool searching = SearchOpen;
+            bool typing = _ui.query.isFocused;
+            var old = _ui;
+            old.root.gameObject.SetActive(false);
+            _ui = next;
+            _ui.searchPanel.gameObject.SetActive(searching);
+            _ui.searchButton.gameObject.SetActive(!searching);
+            _ui.sheet.gameObject.SetActive(!searching);
+            _ui.card.gameObject.SetActive(false);
+            _ui.root.gameObject.SetActive(true);
+            if (!searching) return;
 
-            if (_dropdown.captionText != null)
+            _cancelRequested = false;
+            _ui.query.SetTextWithoutNotify(old.query.text);
+            _ui.message.text = old.message.text;
+            if (typing)
             {
-                SetFont(_dropdown.captionText, FontKind.SemiBold, 16.5f * M);
-                var r = _dropdown.captionText.rectTransform;
-                r.offsetMin = new Vector2(14f * M + marker + 12f * M, 2f);
-                r.offsetMax = new Vector2(-(cell + 10f * M), -2f);
-            }
-            var arrow = _dropdown.transform.Find("Arrow") as RectTransform;
-            if (arrow != null)
-            {
-                arrow.anchorMin = arrow.anchorMax = new Vector2(1f, 0.5f);
-                arrow.pivot = new Vector2(0.5f, 0.5f);
-                arrow.sizeDelta = new Vector2(20f * M, 20f * M);
-                arrow.anchoredPosition = new Vector2(-cell * 0.5f, 0f);
-            }
-
-            float itemH = 44f * M;
-            int count = layerManager != null ? Mathf.Max(1, layerManager.Views.Count) : 6;
-            var tpl = _dropdown.template;
-            if (tpl != null)
-            {
-                tpl.sizeDelta = new Vector2(0f, count * itemH + 2f * line);
-                tpl.anchoredPosition = new Vector2(0f, -4f * M);
-                var vp = tpl.Find("Viewport") as RectTransform;
-                if (vp != null)
-                {
-                    vp.anchorMin = Vector2.zero; vp.anchorMax = Vector2.one; vp.pivot = new Vector2(0f, 1f);
-                    vp.offsetMin = new Vector2(line, line); vp.offsetMax = new Vector2(-line, -line);
-                }
-            }
-            if (_dropdown.itemText != null)
-            {
-                SetFont(_dropdown.itemText, FontKind.Regular, 16f * M);
-                var item = _dropdown.itemText.transform.parent as RectTransform;
-                if (item != null)
-                {
-                    item.sizeDelta = new Vector2(item.sizeDelta.x, itemH);
-                    var content = item.parent as RectTransform;
-                    if (content != null) content.sizeDelta = new Vector2(content.sizeDelta.x, itemH);
-                    var toggle = item.GetComponent<Toggle>();
-                    if (toggle != null)
-                    {
-                        var ib = toggle.targetGraphic as Image;
-                        if (ib != null) Stretch(ib.rectTransform);
-                        var mark = toggle.graphic as Image;
-                        if (mark != null)
-                        {
-                            var mr = mark.rectTransform;
-                            mr.anchorMin = new Vector2(0f, 0f); mr.anchorMax = new Vector2(0f, 1f);
-                            mr.pivot = new Vector2(0f, 0.5f);
-                            mr.sizeDelta = new Vector2(4f * M, 0f);
-                            mr.anchoredPosition = Vector2.zero;
-                        }
-                    }
-                }
-                if (_itemLine != null)
-                {
-                    _itemLine.anchorMin = new Vector2(0f, 0f); _itemLine.anchorMax = new Vector2(1f, 0f);
-                    _itemLine.pivot = new Vector2(0.5f, 0f);
-                    _itemLine.sizeDelta = new Vector2(0f, Mathf.Max(1f, M));
-                    _itemLine.anchoredPosition = Vector2.zero;
-                }
-                var lr = _dropdown.itemText.rectTransform;
-                lr.offsetMin = new Vector2(18f * M, 1f);
-                lr.offsetMax = new Vector2(-12f * M, -1f);
+                _ui.query.Select();
+                _ui.query.ActivateInputField();
             }
         }
 
         void RefreshCard()
         {
-            if (_card == null || SearchOpen) return;
-            float M = _m;
-
-            string title, subtitle, note;
-            List<LegendItem> items = null;
-            bool circles = false;
-
-            if (_infoMode)
-            {
-                title = _infoTitle; subtitle = _infoSubtitle; note = _infoBody;
-            }
-            else
-            {
-                var data = layerManager != null ? layerManager.GetLegend() : null;
-                if (data == null) { _card.gameObject.SetActive(false); return; }
-                title = data.title ?? "";
-                note = data.note ?? "";
-                items = data.items;
-                subtitle = items != null && items.Count > 0 ? "Chú giải" : "";
-                var cv = layerManager.CurrentView;
-                circles = cv != null && cv.fill == "SCOPE_TINT";
-            }
-
-            bool hasRows = !_infoMode && items != null && items.Count > 0;
-            bool hasStats = _infoMode && _infoStats.Count > 0;
+            if (SearchOpen) return;
+            var legend = _infoMode ? null : layerManager.GetLegend();
+            bool hasRows = legend != null && legend.items.Count > 0;
+            bool hasStats = _infoStats?.Count > 0;
+            string note = _infoMode ? _infoBody : legend.note;
+            string subtitle = _infoMode ? _infoSubtitle : hasRows ? "Chú giải" : "";
             bool show = _infoMode || hasRows || !string.IsNullOrEmpty(note);
-            _card.gameObject.SetActive(show);
+            _ui.card.gameObject.SetActive(show);
             if (!show) return;
 
-            _title.text = title;
-            SetFont(_title, FontKind.SemiBold, 18f * M);
+            _ui.title.text = _infoMode ? _infoTitle : legend.title;
             bool showSwatch = _infoMode && _infoColor.HasValue;
-            _titleSwatch.gameObject.SetActive(showSwatch);
-            if (showSwatch) _titleSwatch.color = _infoColor.Value;
-            _subtitle.text = Upper(subtitle);
-            SetFont(_subtitle, FontKind.SemiBold, 10.5f * M);
-            _subtitle.gameObject.SetActive(!string.IsNullOrEmpty(subtitle));
-            _close.gameObject.SetActive(_infoMode);
+            _ui.titleSwatch.transform.parent.gameObject.SetActive(showSwatch);
+            if (showSwatch) _ui.titleSwatch.color = _infoColor.Value;
+            _ui.subtitle.text = Upper(subtitle);
+            _ui.subtitle.gameObject.SetActive(!string.IsNullOrEmpty(subtitle));
+            _ui.close.transform.parent.gameObject.SetActive(_infoMode);
 
-            _rows.gameObject.SetActive(hasRows);
-            ClearChildren(_rows);
-            if (hasRows) foreach (var it in items) CreateLegendRow(it, circles, M);
+            Rows.gameObject.SetActive(hasRows);
+            ClearChildren(Rows);
+            if (hasRows)
+                foreach (var item in legend.items)
+                    CreateLegendRow(item, layerManager.CurrentView.fill == LayerManager.CityTint);
 
-            _stats.gameObject.SetActive(hasStats);
-            ClearChildren(_stats);
-            if (hasStats) BuildStats(M);
-            if (hasStats && _nearby != null && _nearby.Count > 0) BuildNearbyCities(M);
+            Stats.gameObject.SetActive(hasStats);
+            ClearChildren(Stats);
+            if (hasStats) BuildStats();
+            if (hasStats && _nearby?.Count > 0) BuildNearbyCities();
 
-            _note.text = note;
-            SetFont(_note, FontKind.Regular, 13f * M);
-            _note.color = _infoMode ? CInk : CMuted;
-            _note.gameObject.SetActive(!string.IsNullOrEmpty(note));
-
-            _contentLayout.spacing = 8f * M;
+            _ui.note.text = note;
+            _ui.note.color = _infoMode ? _ui.title.color : _ui.subtitle.color;
+            _ui.note.gameObject.SetActive(!string.IsNullOrEmpty(note));
 
             LayoutCard();
         }
 
         void LayoutCard()
         {
-            float M = _m;
-            float p = 14f * M;
-            float w = _card.sizeDelta.x;
-            float closeS = 28f * M;
-            bool closeOn = _close.gameObject.activeSelf;
-
-            bool swatchOn = _titleSwatch.gameObject.activeSelf;
-            float titleInset = swatchOn ? 20f * M : 0f;
-            float textW = w - 2f * p - titleInset - (closeOn ? closeS + 8f * M : 0f);
-            var tr = _title.rectTransform;
-            Place(tr, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(p + titleInset, -p), new Vector2(textW, 10f));
-            float th = Mathf.Ceil(_title.preferredHeight);
-            tr.sizeDelta = new Vector2(textW, th);
-            if (swatchOn)
+            var scroll = _ui.scrollRect;
+            var viewport = scroll.viewport;
+            float width = viewport.rect.width;
+            bool continents = Rows.gameObject.activeSelf && layerManager.CurrentViewId == "L0";
+            if (Rows.gameObject.activeSelf)
             {
-                float swatchSize = 12f * M;
-                Place(_titleSwatch.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(p, -p - 4f * M), new Vector2(swatchSize, swatchSize));
-            }
-            float headerH = th;
-            if (_subtitle.gameObject.activeSelf)
-            {
-                var sr = _subtitle.rectTransform;
-                Place(sr, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(p + titleInset, -p - th - 3f * M), new Vector2(textW, 10f));
-                float sh = Mathf.Ceil(_subtitle.preferredHeight);
-                sr.sizeDelta = new Vector2(textW, sh);
-                headerH += 3f * M + sh;
-            }
-            if (closeOn)
-            {
-                Place(_close, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-p * 0.7f, -p * 0.7f), new Vector2(closeS, closeS));
-                headerH = Mathf.Max(headerH, closeS - p * 0.3f);
+                var grid = _ui.rowsGrid;
+                float gap = grid.spacing.x;
+                int columns = !Portrait && Rows.childCount >= 4 ? 2 : 1;
+                if (continents)
+                    columns = Mathf.Clamp(Mathf.FloorToInt((width + gap) / (_ui.legendRow.minWidth + gap)), 1, Portrait ? 2 : 3);
+                grid.constraintCount = columns;
+                grid.cellSize = new Vector2((width + gap) / columns - gap, grid.cellSize.y);
             }
 
-            float hairH = Mathf.Max(1f, M);
-            float lineGap = 8f * M;
-            _headerLine.anchorMin = new Vector2(0f, 1f); _headerLine.anchorMax = new Vector2(1f, 1f);
-            _headerLine.pivot = new Vector2(0.5f, 1f);
-            _headerLine.sizeDelta = new Vector2(-2f * p, hairH);
-            _headerLine.anchoredPosition = new Vector2(0f, -(p + headerH + lineGap));
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_ui.header);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(scroll.content);
+            float padding = -_ui.header.anchoredPosition.y;
+            float lineY = padding + _ui.header.rect.height + _ui.headerGap;
+            float top = lineY + _ui.headerLine.rect.height + _ui.headerGap;
+            _ui.headerLine.SetInsetAndSizeFromParentEdge(RectTransform.Edge.Top, lineY, _ui.headerLine.rect.height);
 
-            float cw = w - 2f * p;
-            _scroll.anchorMin = new Vector2(0f, 1f);
-            _scroll.anchorMax = new Vector2(1f, 1f);
-            _scroll.pivot = new Vector2(0.5f, 1f);
-            _scroll.sizeDelta = new Vector2(-2f * p, 10f);
-
-            bool continentLegend = _rows.gameObject.activeSelf && layerManager.CurrentViewId == "L0";
-            if (_rows.gameObject.activeSelf)
-            {
-                float gx = 16f * M;
-                int cols = _rows.childCount >= 4 ? _legendCols : 1;
-                if (continentLegend)
-                    cols = Mathf.Clamp(Mathf.FloorToInt((cw + gx) / (112f * M + gx)), 1, _portrait ? 2 : 3);
-                _rowsGrid.constraintCount = cols;
-                _rowsGrid.spacing = new Vector2(gx, (_portrait ? 4f : 2f) * M);
-                _rowsGrid.cellSize = new Vector2((cw - gx * (cols - 1)) / cols, (_portrait ? 24f : 22f) * M);
-            }
-            if (_stats.gameObject.activeSelf) _statsLayout.spacing = 10f * M;
-
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
-            float contentH = LayoutUtility.GetPreferredHeight(_content);
-            float top = p + headerH + lineGap + hairH + lineGap;
-
-            float cardMaxHeight = _cardMaxH + (continentLegend && !_portrait ? 24f * M : 0f);
-            float maxScroll = Mathf.Max(40f * M, cardMaxHeight - (top + p));
-            float scrollH = Mathf.Min(contentH, maxScroll);
-            float cardH = top + scrollH + p;
-            if (_cardMinH > 0f && cardH < _cardMinH)
-            {
-                cardH = _cardMinH;
-                scrollH = Mathf.Min(contentH, cardH - (top + p));
-            }
-
-            _scroll.sizeDelta = new Vector2(-2f * p, scrollH);
-            _scroll.anchoredPosition = new Vector2(0f, -top);
-            _content.anchoredPosition = Vector2.zero;
-            _scrollRect.velocity = Vector2.zero;
-            _scrollRect.enabled = contentH > scrollH + 0.5f;
-            _card.sizeDelta = new Vector2(w, cardH);
+            float min = Portrait ? 0f : _ui.sheet.rect.height;
+            float max = Portrait ? _root.rect.height * portraitCardMaxHeightRatio : min * landscapeCardMaxHeightRatio;
+            if (continents && !Portrait) max += _ui.headerGap * 3f;
+            float contentHeight = LayoutUtility.GetPreferredHeight(scroll.content);
+            float height = Mathf.Min(contentHeight, Mathf.Max(_ui.minScrollHeight, max - top - padding));
+            viewport.SetInsetAndSizeFromParentEdge(RectTransform.Edge.Top, top, height);
+            _ui.card.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, Mathf.Max(min, top + height + padding));
+            scroll.StopMovement();
+            scroll.content.anchoredPosition = Vector2.zero;
+            scroll.enabled = contentHeight > height + 0.5f;
         }
 
-        void CreateLegendRow(LegendItem item, bool circle, float M)
+        void CreateLegendRow(LegendItem item, bool circle)
         {
-            var row = NewRect("Row", _rows);
-            float s = 12f * M;
-            var sw = NewRect("Swatch", row);
-            Place(sw, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(s, s));
-            var si = AddImage(sw, item.color, false);
-            if (circle)
-            {
-                UISprites.SetRadius(si, s * 0.5f);
-            }
-            else
-            {
-                AddFrame(sw, thin: true);
-            }
-
-            var t = NewText("Label", row, CInk, TextAnchor.MiddleLeft);
-            var trt = t.rectTransform;
-            trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
-            trt.offsetMin = new Vector2(s + 8f * M, 0f); trt.offsetMax = Vector2.zero;
-            t.text = item.label;
-            SetFont(t, FontKind.Regular, 13.5f * M);
-            t.horizontalOverflow = HorizontalWrapMode.Wrap;
-            t.verticalOverflow = VerticalWrapMode.Truncate;
-            t.resizeTextForBestFit = true;
-            t.resizeTextMinSize = Mathf.RoundToInt(10f * M);
-            t.resizeTextMaxSize = Mathf.RoundToInt(13.5f * M);
+            var row = Instantiate(_ui.legendRow, Rows);
+            var swatch = row.GetComponentInChildren<Image>();
+            swatch.color = item.color;
+            if (circle) swatch.sprite = _circle;
+            else Instantiate(_ui.frameTemplate, swatch.transform);
+            row.GetComponentInChildren<Text>().text = item.label;
         }
 
-        void BuildNearbyCities(float M)
+        void BuildNearbyCities()
         {
-            var heading = NewText("Nearby", _stats, CMuted, TextAnchor.MiddleLeft);
-            heading.text = "Chọn đô thị lân cận";
-            SetFont(heading, FontKind.SemiBold, 13f * M);
+            Instantiate(_ui.nearbyTitle, Stats);
             foreach (var marker in _nearby)
             {
                 if (marker == null) continue;
-                var row = NewRect("CityChoice", _stats);
-                row.gameObject.AddComponent<LayoutElement>().minHeight = 42f * M;
-                var background = AddImage(row, CHover, true);
-                var button = row.gameObject.AddComponent<Button>();
-                button.targetGraphic = background;
+                var button = Instantiate(_ui.nearbyTemplate, Stats);
                 button.onClick.AddListener(() => NearbyCitySelected?.Invoke(marker));
-                var label = NewText("Name", row, CInk, TextAnchor.MiddleCenter);
-                Stretch(label.rectTransform);
+                var label = button.GetComponentInChildren<Text>();
                 label.text = marker.city.DisplayName;
-                SetFont(label, FontKind.SemiBold, 15f * M);
             }
         }
 
-        void BuildStats(float M)
+        void BuildStats()
         {
-            float availableWidth = _card.sizeDelta.x - 28f * M;
-            int columns = Mathf.Clamp(Mathf.FloorToInt(availableWidth / (135f * M)), 1, _portrait ? 2 : 3);
-            RectTransform row = null;
+            float availableWidth = _ui.scrollRect.viewport.rect.width;
+            float cellWidth = ((RectTransform)_ui.statCell.transform).rect.width;
+            int columns = Mathf.Clamp(Mathf.FloorToInt(availableWidth / cellWidth), 1, Portrait ? 2 : 3);
+            HorizontalLayoutGroup row = null;
             for (int i = 0; i < _infoStats.Count; i++)
             {
-                if (i % columns == 0)
-                {
-                    row = NewRect("StatRow", _stats);
-                    var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
-                    layout.spacing = 14f * M;
-                    layout.childControlWidth = true;
-                    layout.childControlHeight = true;
-                    layout.childForceExpandWidth = false;
-                    layout.childForceExpandHeight = true;
-                }
-                else
-                {
-                    var div = NewRect("Divider", row);
-                    AddImage(div, CHair, false);
-                    var le = div.gameObject.AddComponent<LayoutElement>();
-                    le.minWidth = le.preferredWidth = Mathf.Max(1f, M);
-                }
-                var st = _infoStats[i];
-                var cell = NewRect("Stat", row);
-                var cle = cell.gameObject.AddComponent<LayoutElement>();
-                cle.minWidth = cle.preferredWidth = 0f;
-                cle.flexibleWidth = 1f;
-                AddVerticalLayout(cell).spacing = 2f * M;
-
-                var l = NewText("Label", cell, CMuted, TextAnchor.UpperLeft);
-                l.text = Upper(st.label ?? "");
-                SetFont(l, FontKind.SemiBold, 10f * M);
-
-                var val = NewText("Value", cell, CInk, TextAnchor.MiddleLeft);
-                val.text = (st.value ?? "").Replace(' ', '\u00a0');
-                SetFont(val, FontKind.Mono, 20f * M);
-                val.verticalOverflow = VerticalWrapMode.Truncate;
-                val.resizeTextForBestFit = true;
-                val.resizeTextMinSize = Mathf.RoundToInt(12f * M);
-                val.resizeTextMaxSize = Mathf.RoundToInt(20f * M);
-                val.gameObject.AddComponent<LayoutElement>().preferredHeight = 28f * M;
-
-                if (!string.IsNullOrEmpty(st.unit))
-                {
-                    var unit = NewText("Unit", cell, CMuted, TextAnchor.UpperLeft);
-                    unit.text = st.unit;
-                    SetFont(unit, FontKind.Mono, 11f * M);
-                }
+                if (i % columns == 0) row = Instantiate(_ui.statRow, Stats);
+                else Instantiate(_ui.divider, row.transform);
+                AddStat(row.transform, _infoStats[i]);
             }
         }
 
-        enum FontKind { Regular, SemiBold, Mono }
-
-        Font FontFor(FontKind kind)
+        void AddStat(Transform row, InfoStat stat)
         {
-            if (kind == FontKind.Mono && fontMono != null) return fontMono;
-            if (kind == FontKind.SemiBold && fontSemiBold != null) return fontSemiBold;
-            if (fontRegular != null) return fontRegular;
-            return Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var cell = Instantiate(_ui.statCell, row);
+
+            var label = Instantiate(_ui.statLabel, cell.transform);
+            label.text = Upper(stat.label);
+
+            var value = Instantiate(_ui.statValue, cell.transform);
+            value.text = (stat.value ?? "").Replace(' ', '\u00a0');
+
+            if (string.IsNullOrEmpty(stat.unit)) return;
+            var unit = Instantiate(_ui.statUnit, cell.transform);
+            unit.text = stat.unit;
         }
 
-        void SetFont(Text t, FontKind kind, float size)
+        void OpenSearch()
         {
-            if (t == null) return;
-            t.font = FontFor(kind);
-            bool fakeBold = kind == FontKind.SemiBold && fontSemiBold == null;
-            t.fontStyle = fakeBold ? FontStyle.Bold : FontStyle.Normal;
-            t.fontSize = Mathf.Max(8, Mathf.RoundToInt(size));
+            _cancelRequested = false;
+            _search ??= new GlobeSearch();
+            _ui.searchButton.gameObject.SetActive(false);
+            _ui.hint.gameObject.SetActive(false);
+            _ui.card.gameObject.SetActive(false);
+            _ui.sheet.gameObject.SetActive(false);
+            CityLabels.gameObject.SetActive(false);
+            _ui.searchPanel.gameObject.SetActive(true);
+            _ui.query.SetTextWithoutNotify("");
+            FindPlaces("");
+            _ui.query.Select();
+            _ui.query.ActivateInputField();
         }
 
-        static Text NewText(string name, Transform parent, Color color, TextAnchor align)
+        internal void CloseSearch()
         {
-            var rt = NewRect(name, parent);
-            var t = rt.gameObject.AddComponent<Text>();
-            t.color = color;
-            t.alignment = align;
-            t.horizontalOverflow = HorizontalWrapMode.Wrap;
-            t.verticalOverflow = VerticalWrapMode.Overflow;
-            t.raycastTarget = false;
-            t.supportRichText = false;
-            return t;
+            _waiting = null;
+            _ui.query.DeactivateInputField();
+            _ui.searchPanel.gameObject.SetActive(false);
+            _ui.searchButton.gameObject.SetActive(true);
+            _ui.hint.gameObject.SetActive(!_trackingFound);
+            _ui.sheet.gameObject.SetActive(true);
+            RefreshCard();
+        }
+
+        void Choose(int index)
+        {
+            if (index < 0 || index >= _matches.Count) return;
+            TryOpen(_matches[index]);
+        }
+
+        void TryOpen(GlobeSearch.Result item)
+        {
+            if (layerManager.view.CanInteract && SearchSelected?.Invoke(item) == true) return;
+            _ui.query.DeactivateInputField();
+            _waiting = layerManager.view.CanInteract ? null : item;
+            _ui.message.text = _waiting == null ? "Không thể mở kết quả này."
+                : "Hướng camera vào thẻ để xem " + item.title;
+            ResizeResults();
+        }
+
+        void UpdateSearch()
+        {
+            if (!SearchOpen) return;
+            if (Input.GetKeyDown(KeyCode.Escape) || _cancelRequested)
+            {
+                CloseSearch();
+                return;
+            }
+            if (_waiting != null && layerManager.view.CanInteract)
+            {
+                TryOpen(_waiting);
+                return;
+            }
+            if (_keyboardHeight != TouchScreenKeyboard.area.yMax) ResizeResults();
+        }
+
+        void FindPlaces(string query)
+        {
+            _waiting = null;
+            _search.Find(query, _matches);
+            _ui.message.text = !string.IsNullOrWhiteSpace(query) && _matches.Count == 0 ? "Không tìm thấy kết quả" : "";
+            _ui.results.StopMovement();
+            ResizeResults();
+        }
+
+        void ResizeResults()
+        {
+            _keyboardHeight = TouchScreenKeyboard.area.yMax;
+            bool message = _ui.message.text.Length > 0;
+            int count = message ? 1 : _matches.Count;
+            var list = _ui.searchList;
+            var results = _ui.results;
+            list.gameObject.SetActive(count > 0);
+            _ui.message.gameObject.SetActive(message);
+            results.viewport.gameObject.SetActive(!message);
+            float keyboard = Mathf.Max(0f, _keyboardHeight - _lastSafe.yMin) * _root.rect.height / _lastSafe.height;
+            float available = _root.rect.height + list.anchoredPosition.y - keyboard + _ui.searchButton.anchoredPosition.y;
+            float height = Mathf.Min(Mathf.Max(_rowHeight, available), Mathf.Min(_ui.searchRows.Length - 1, count) * _rowHeight);
+            list.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+            results.content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, count * _rowHeight);
+            results.content.anchoredPosition = Vector2.zero;
+            results.vertical = count * _rowHeight > height;
+            BindRows();
+        }
+
+        void BindRows()
+        {
+            if (!SearchOpen || _rowHeight <= 0) return;
+            int first = Mathf.Max(0, Mathf.FloorToInt(_ui.results.content.anchoredPosition.y / _rowHeight));
+            for (int i = 0; i < _ui.searchRows.Length; i++)
+            {
+                var row = _ui.searchRows[i];
+                int index = first + i;
+                row.rect.gameObject.SetActive(index < _matches.Count);
+                if (index >= _matches.Count) continue;
+                row.index = index;
+                row.title.text = _matches[index].title;
+                row.detail.text = _matches[index].detail;
+                row.rect.anchoredPosition = new Vector2(row.rect.anchoredPosition.x, -index * _rowHeight);
+            }
         }
 
         internal Text CreateCityLabel(string name)
         {
-            var label = NewText(name, CityLabels.transform, Color.white, TextAnchor.MiddleCenter);
-            label.text = name;
-            label.horizontalOverflow = HorizontalWrapMode.Overflow;
-            SetFont(label, FontKind.SemiBold, 34f * uiScale);
-            var rect = label.rectTransform;
-            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
-            rect.pivot = new Vector2(0.5f, 0f);
-            rect.sizeDelta = new Vector2(label.preferredWidth + 12f, label.fontSize * 1.25f);
-            var outline = label.gameObject.AddComponent<Outline>();
-            outline.effectColor = new Color(0.04f, 0.08f, 0.14f, 0.95f);
-            outline.effectDistance = new Vector2(2f, -2f);
+            var label = Instantiate(_cityLabelTemplate, CityLabels.transform);
+            label.name = label.text = name;
+            label.gameObject.SetActive(true);
+            label.rectTransform.sizeDelta = new Vector2(label.preferredWidth + 12f, label.fontSize * 1.25f);
             return label;
         }
 
-        static VerticalLayoutGroup AddVerticalLayout(RectTransform parent)
-        {
-            var layout = parent.gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.childAlignment = TextAnchor.UpperLeft;
-            layout.childControlWidth = layout.childControlHeight = true;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
-            return layout;
-        }
-
-        void AddFrame(RectTransform parent, bool thin = false)
-        {
-            var frame = NewRect("Frame", parent);
-            Stretch(frame);
-            var image = AddImage(frame, CInk, false);
-            UISprites.SetFrame(image, thin ? Mathf.Max(1f, _m) : Mathf.Max(2f, 1.5f * _m));
-            if (!thin) _frames.Add(image);
-        }
-
-        static string Upper(string s)
-        {
-            return string.IsNullOrEmpty(s) ? "" : s.ToUpperInvariant();
-        }
-
-        static RectTransform NewRect(string name, Transform parent)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
-            go.layer = parent.gameObject.layer;
-            go.transform.SetParent(parent, false);
-            return go.GetComponent<RectTransform>();
-        }
-
-        static Image AddImage(RectTransform rt, Color color, bool raycast)
-        {
-            var img = rt.gameObject.AddComponent<Image>();
-            img.color = color;
-            img.raycastTarget = raycast;
-            return img;
-        }
+        static string Upper(string value) => value?.ToUpperInvariant() ?? "";
 
         static void ClearChildren(RectTransform rt)
         {
@@ -924,19 +547,6 @@ namespace ARGlobe
                 c.transform.SetParent(null, false);
                 Destroy(c);
             }
-        }
-
-        static void Stretch(RectTransform rt)
-        {
-            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
-        }
-
-        static void Place(RectTransform rt, Vector2 anchor, Vector2 pivot, Vector2 pos, Vector2 size)
-        {
-            rt.anchorMin = anchor; rt.anchorMax = anchor; rt.pivot = pivot;
-            rt.anchoredPosition = pos; rt.sizeDelta = size;
         }
     }
 }

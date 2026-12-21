@@ -1,44 +1,33 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UI;
+using Object = UnityEngine.Object;
 
 namespace ARGlobe
 {
     public class CitiesLayer : IGlobeLayer, IDisposable
     {
-        class Entry
-        {
-            public City city;
-            public GameObject dot;
-            public MeshRenderer renderer;
-            public SphereCollider collider;
-            public Vector3 direction;
-            public Text label;
-        }
-
         const float LabelZoomStart = 1.6f;
         const float LabelZoomOpaque = 1.9f;
 
-        readonly LayerDef _def;
+        readonly CityRef _prefab;
         readonly GlobeView _view;
         readonly Material _dotMaterial;
-        readonly Dictionary<string, Material> _mats = new Dictionary<string, Material>();
-        readonly List<Entry> _entries = new List<Entry>();
-        readonly List<Rect> _labelBounds = new List<Rect>();
+        readonly Dictionary<string, Material> _mats = new();
+        readonly List<CityRef> _entries = new();
+        readonly List<Rect> _labelBounds = new();
         GameObject _root;
         HashSet<string> _cachedScope;
         bool _cachedReferences;
         CanvasGroup _labels;
 
-        readonly Dictionary<string, SortedDictionary<int, LegendItem>> _usedByRegion =
-            new Dictionary<string, SortedDictionary<int, LegendItem>>();
+        readonly Dictionary<string, SortedDictionary<int, LegendItem>> _usedByRegion = new();
 
-        public CitiesLayer(LayerDef def, GlobeView view, Material dotMaterial)
+        public CitiesLayer(CityRef prefab, GlobeView view, Material dotMaterial)
         {
-            _def = def;
+            _prefab = prefab;
             _view = view;
-            _dotMaterial = dotMaterial;
+            _dotMaterial = dotMaterial != null ? dotMaterial : prefab.GetComponent<MeshRenderer>().sharedMaterial;
         }
 
         internal bool IsShown { get; private set; }
@@ -46,7 +35,7 @@ namespace ARGlobe
         Material MatFor(string colorHex)
         {
             if (_mats.TryGetValue(colorHex, out var m)) return m;
-            m = _dotMaterial != null ? new Material(_dotMaterial) : new Material(Shader.Find("Unlit/Color"));
+            m = new Material(_dotMaterial);
             m.color = DataStore.ParseColor(colorHex);
             _mats[colorHex] = m;
             return m;
@@ -54,7 +43,7 @@ namespace ARGlobe
 
         public void Show(LayerContext ctx)
         {
-            bool useSgk = string.Equals(DataStore.CityFilter, "sgk", StringComparison.OrdinalIgnoreCase);
+            bool useSgk = DataStore.UsesTextbook;
             bool references = useSgk && ctx.includeReferenceCities;
             if (useSgk && _root != null && _cachedScope != null
                 && _cachedReferences == references && _cachedScope.SetEquals(ctx.scope))
@@ -64,7 +53,6 @@ namespace ARGlobe
                 return;
             }
             ClearEntries();
-            Mesh sphere = _view.globe.GetComponent<MeshFilter>().sharedMesh;
             _root = new GameObject("CitiesLayer");
             _root.SetActive(false);
             _root.transform.SetParent(_view.globe.transform, false);
@@ -72,37 +60,22 @@ namespace ARGlobe
             foreach (var city in DataStore.Cities)
             {
                 if (!ctx.scope.Contains(city.region_sgk)) continue;
-                if (useSgk && city.sgk != 1 && !references) continue;
-                var lv = useSgk
-                    ? DataStore.FindCityLevelSet(city.region_sgk)?.LevelFor(city)
-                    : Array.Find(_def.levels, level => city.population >= level.min);
-                if (lv == null) continue;
+                var level = DataStore.FindCityLevel(city, references);
+                if (level == null) continue;
 
-                var dot = new GameObject(city.name);
-                dot.transform.SetParent(_root.transform, false);
-                Vector3 dir = _view.LatLonToLocal(city.lat, city.lon).normalized;
-                dot.transform.localPosition = dir * (_view.radius + 0.002f);
+                var marker = Object.Instantiate(_prefab, _root.transform, false);
                 float scale = references && city.sgk != 1 ? 0.65f : 1.15f;
-                dot.transform.localScale = Vector3.one * (lv.radius * 2f * scale);
-                dot.AddComponent<MeshFilter>().sharedMesh = sphere;
-                var collider = dot.AddComponent<SphereCollider>();
-                collider.radius = 0.5f;
-                var rend = dot.AddComponent<MeshRenderer>();
-                rend.sharedMaterial = MatFor(lv.color);
-                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                rend.receiveShadows = false;
-                dot.AddComponent<CityRef>().city = city;
+                marker.Bind(city, _view.LatLonToLocal(city.lat, city.lon).normalized,
+                    _view.radius + 0.002f, level.radius * 2f * scale, MatFor(level.color));
+                _entries.Add(marker);
 
                 if (!_usedByRegion.TryGetValue(city.region_sgk, out var used))
                 {
                     used = new SortedDictionary<int, LegendItem>();
                     _usedByRegion.Add(city.region_sgk, used);
                 }
-                if (!used.ContainsKey(lv.level))
-                    used.Add(lv.level, new LegendItem(DataStore.ParseColor(lv.color), lv.label));
-
-                _entries.Add(new Entry { city = city, dot = dot, direction = dir,
-                    renderer = rend, collider = collider });
+                if (!used.ContainsKey(level.level))
+                    used.Add(level.level, new LegendItem(DataStore.ParseColor(level.color), level.label));
             }
 
             _entries.Sort((a, b) => useSgk
@@ -125,7 +98,7 @@ namespace ARGlobe
         {
             if (!IsShown) return null;
             SyncVisibility();
-            return _entries.Find(entry => entry.city == city)?.dot.GetComponent<CityRef>();
+            return _entries.Find(entry => entry.city == city);
         }
 
         void SyncVisibility()
@@ -134,11 +107,7 @@ namespace ARGlobe
             if (_root.activeSelf == visible) return;
             _root.SetActive(visible);
             if (!visible) return;
-            foreach (var entry in _entries)
-            {
-                entry.renderer.enabled = true;
-                entry.collider.enabled = true;
-            }
+            foreach (var entry in _entries) entry.Show();
         }
 
         internal void UpdateLabels(Camera camera, ObservationUI ui)
@@ -170,16 +139,15 @@ namespace ARGlobe
             }
         }
 
-        bool PlaceLabel(Entry entry, ObservationUI ui, RectTransform root, Camera camera, Rect available,
+        bool PlaceLabel(CityRef entry, ObservationUI ui, RectTransform root, Camera camera, Rect available,
             Vector2 min, Vector2 max)
         {
-            Transform dot = entry.dot.transform;
+            Transform dot = entry.transform;
             Vector3 center = camera.WorldToScreenPoint(dot.position);
             if (center.z <= camera.nearClipPlane || !available.Contains(center) || !camera.pixelRect.Contains(center))
                 return false;
 
-            float radius = Mathf.Abs(dot.lossyScale.x) * 0.5f;
-            Vector3 top = camera.WorldToScreenPoint(dot.position + camera.transform.up * radius);
+            Vector3 top = camera.WorldToScreenPoint(dot.position + camera.transform.up * entry.WorldRadius);
             RectTransformUtility.ScreenPointToLocalPointInRectangle(root, top, null, out Vector2 position);
             position.y += 5f;
 
@@ -207,7 +175,7 @@ namespace ARGlobe
         public void Dispose()
         {
             ClearEntries();
-            foreach (var material in _mats.Values) UnityEngine.Object.Destroy(material);
+            foreach (var material in _mats.Values) Object.Destroy(material);
             _mats.Clear();
         }
 
@@ -216,11 +184,10 @@ namespace ARGlobe
             Hide();
             _cachedScope = null;
             foreach (var entry in _entries)
-                if (entry.label != null) UnityEngine.Object.Destroy(entry.label.gameObject);
+                if (entry.label != null) Object.Destroy(entry.label.gameObject);
             _entries.Clear();
             _usedByRegion.Clear();
-            if (_root != null)
-                UnityEngine.Object.Destroy(_root);
+            if (_root != null) Object.Destroy(_root);
             _root = null;
         }
     }

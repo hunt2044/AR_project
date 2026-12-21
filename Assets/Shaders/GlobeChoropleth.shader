@@ -80,12 +80,9 @@ Shader "ARGlobe/Choropleth"
 
                     float borderWidth = ids.b > 0.5 ? min(_BorderWidth, 0.5) : _BorderWidth;
                     float2 d = _IdTex_TexelSize.xy * borderWidth;
-                    float edge = 0.0;
-                    edge = max(edge, abs(IdAt(i.uv + float2( d.x, 0.0)) - id) > 0.5 ? 1.0 : 0.0);
-                    edge = max(edge, abs(IdAt(i.uv + float2(-d.x, 0.0)) - id) > 0.5 ? 1.0 : 0.0);
-                    edge = max(edge, abs(IdAt(i.uv + float2(0.0,  d.y)) - id) > 0.5 ? 1.0 : 0.0);
-                    edge = max(edge, abs(IdAt(i.uv + float2(0.0, -d.y)) - id) > 0.5 ? 1.0 : 0.0);
-                    col = lerp(col, _BorderColor.rgb, edge * 0.85);
+                    bool edge = IdAt(i.uv + float2(d.x, 0)) != id || IdAt(i.uv - float2(d.x, 0)) != id ||
+                                IdAt(i.uv + float2(0, d.y)) != id || IdAt(i.uv - float2(0, d.y)) != id;
+                    if (edge) col = lerp(col, _BorderColor.rgb, 0.85);
 
                     float hl = 1.0 - saturate(abs(id - _Highlight));
                     col = lerp(col, fixed3(1, 1, 1), hl * 0.45);

@@ -38,13 +38,12 @@ namespace ARGlobe
         GlobeView _view;
         int _fingerId = -1;
         Vector2 _startPos;
-        Vector2 _lastPos;
         float _startTime;
         bool _dragging;
         float _prevPinchDist;
         bool _pinching;
 
-        Camera ViewCamera => viewCamera != null ? viewCamera : Camera.main;
+        internal Camera ViewCamera => viewCamera != null ? viewCamera : Camera.main;
 
         float TapSlopPx
         {
@@ -105,16 +104,16 @@ namespace ARGlobe
                     return;
 
                 _fingerId = touch.fingerId;
-                _startPos = _lastPos = touch.position;
+                _startPos = touch.position;
                 _startTime = Time.unscaledTime;
                 _dragging = false;
                 return;
             }
 
             if (_fingerId != touch.fingerId) return;
-            if (!_dragging && (touch.position - _startPos).magnitude >= TapSlopPx)
+            if (!_dragging && Vector2.Distance(touch.position, _startPos) >= TapSlopPx)
                 _dragging = true;
-            if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
+            if (HasEnded(touch))
             {
                 _fingerId = -1;
                 if (touch.phase == TouchPhase.Ended && !_dragging && Time.unscaledTime - _startTime < tapMaxDuration)
@@ -122,11 +121,13 @@ namespace ARGlobe
                 return;
             }
 
-            Vector2 delta = touch.position - _lastPos;
-            _lastPos = touch.position;
+            Vector2 delta = touch.deltaPosition;
             if (_dragging && delta.sqrMagnitude > 0f)
                 ApplyRotation(delta.x * rotationSpeed, delta.y * rotationSpeed);
         }
+
+        static bool HasEnded(Touch touch) =>
+            touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled;
 
         void UpdatePinch(Touch first, Touch second)
         {
@@ -143,9 +144,7 @@ namespace ARGlobe
                 _prevPinchDist = distance;
             }
 
-            if (first.phase == TouchPhase.Ended || first.phase == TouchPhase.Canceled ||
-                second.phase == TouchPhase.Ended || second.phase == TouchPhase.Canceled)
-                _pinching = false;
+            if (HasEnded(first) || HasEnded(second)) _pinching = false;
         }
 
         void ApplyRotation(float yawDeg, float pitchDeg)
@@ -164,7 +163,7 @@ namespace ARGlobe
             }
 
             Vector3 pole = transform.up;
-            float sign = Vector3.Dot(pole, camUp) >= 0f ? 1f : -1f;
+            float sign = Mathf.Sign(Vector3.Dot(pole, camUp));
             transform.Rotate(pole, -yawDeg * sign, Space.World);
 
             Vector3 poleOnPlane = Vector3.ProjectOnPlane(transform.up, camRight);
@@ -201,7 +200,7 @@ namespace ARGlobe
             var cam = ViewCamera;
             if (cam == null) return false;
             Ray ray = cam.ScreenPointToRay(screenPos);
-            return Physics.Raycast(ray, out var hit) && (hit.transform == transform || hit.transform.IsChildOf(transform));
+            return Physics.Raycast(ray, out var hit) && hit.transform.IsChildOf(transform);
         }
     }
 }

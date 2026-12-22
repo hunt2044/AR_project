@@ -16,6 +16,7 @@ namespace ARGlobe
         const float ZoomRecoveryTime = 0.25f;
         static readonly int PaletteId = Shader.PropertyToID("_Palette");
         static readonly int HighlightId = Shader.PropertyToID("_Highlight");
+        static readonly int ContinentClipId = Shader.PropertyToID("_ContinentClip");
         static readonly int ContinentsId = Shader.PropertyToID("_ContinentsOn");
 
         Texture2D _palette;
@@ -91,10 +92,11 @@ namespace ARGlobe
 
         void OnDisable() => SetShadowVisible(false);
 
-        internal void BeginPalette(bool continents)
+        internal void BeginPalette(bool continents, int clipMapId)
         {
             Array.Clear(_colors, 0, _colors.Length);
             _mat.SetFloat(ContinentsId, continents ? 1f : 0f);
+            _mat.SetVector(ContinentClipId, new Vector4(DataStore.RussiaId, DataStore.TurkeyId, clipMapId, 0));
             SetHighlight(-1);
         }
 

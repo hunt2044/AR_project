@@ -16,6 +16,8 @@ namespace ARGlobe
         public string asia_region, pop_source;
         public string[] also_regions;
         public int eu_member;
+        public string eu_territory_of;
+        public bool InEuropeanUnion => eu_member == 1 || !string.IsNullOrEmpty(eu_territory_of);
         public float area_km2, lat_anchor, lon_anchor;
         public long population;
         public float density_2020, urban_pct_2020;
@@ -71,10 +73,22 @@ namespace ARGlobe
 
         public bool ContainsRegion(string region) => scope != null && Array.IndexOf(scope, region) >= 0;
 
+        // SGK pp. 107 and 119 split Russia and Turkey along the continental boundary.
+        internal int ClipMapId => id switch
+        {
+            "L4" => DataStore.EuropeMapId,
+            "L5" => DataStore.AsiaMapId,
+            _ => -1
+        };
+
+        internal bool AllowsPixel(int countryId, int continentId) =>
+            ClipMapId < 0 || !DataStore.SplitByContinent(countryId) || continentId == ClipMapId;
+
         public bool InScope(Country country) => ContainsDisplay(DataStore.Resolve(country));
 
         internal bool ContainsDisplay(Country display)
         {
+            if (id == "L4" && display.InEuropeanUnion) return true;
             if (ContainsRegion(display.region_sgk)) return true;
             if (display.also_regions == null) return false;
             foreach (string region in display.also_regions)
@@ -130,6 +144,12 @@ namespace ARGlobe
     {
         internal const string VietnamIsoCode = "VNM";
 
+        internal static int RussiaId { get; private set; }
+        internal static int TurkeyId { get; private set; }
+        internal static bool SplitByContinent(int id) => id == RussiaId || id == TurkeyId;
+        internal static int EuropeMapId { get; private set; }
+        internal static int AsiaMapId { get; private set; }
+
         public static Country[] Countries { get; private set; }
         public static City[] Cities { get; private set; }
         public static Region[] Regions { get; private set; }
@@ -154,6 +174,10 @@ namespace ARGlobe
             _cityLevels = viewsFile.cityLevelSets.ToDictionary(set => set.region);
             CountryById = Countries.ToDictionary(country => country.id);
             CountryByIso = Countries.ToDictionary(country => country.iso3);
+            RussiaId = CountryByIso["RUS"].id;
+            TurkeyId = CountryByIso["TUR"].id;
+            EuropeMapId = Array.Find(Regions, region => region.id == "Europe").mapId;
+            AsiaMapId = Array.Find(Regions, region => region.id == "Asia").mapId;
         }
 
         public static Country Resolve(Country c)

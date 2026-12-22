@@ -27,6 +27,7 @@ namespace ARGlobe
         MeshCollider _meshCollider;
         List<Vector3>[] _countryFootprints;
         List<Vector3>[] _regionFootprints;
+        readonly Dictionary<(int country, int continent), List<Vector3>> _parts = new();
         IReadOnlyList<Vector3> _selectedFootprint;
         Vector3 _selectedDirection;
         Vector3 _tappedDirection;
@@ -142,8 +143,10 @@ namespace ARGlobe
             }
 
             if (ids.x <= 0 || !DataStore.CountryById.TryGetValue(ids.x, out var raw)) return;
+            if (!view.AllowsPixel(ids.x, ids.y)) return;
             if (view.selectable == "country") ShowCountry(raw, view, direction);
-            else if (view.selectable == "asia_region") ShowAsiaRegion(DataStore.Resolve(raw).asia_region, direction);
+            else if (view.selectable == "asia_region")
+                ShowAsiaRegion(DataStore.Resolve(raw).asia_region, direction);
         }
 
         void ShowCountry(Country raw, ObservationView view, Vector3 direction)
@@ -167,7 +170,12 @@ namespace ARGlobe
                 stats.Add(NumRow("Tỉ lệ dân đô thị (2020)", disp.urban_pct_2020, "%"));
             }
 
-            if (view.id == "L4" || disp.eu_member == 1)
+            if (!string.IsNullOrEmpty(disp.eu_territory_of))
+            {
+                stats.Add(new InfoStat("Thuộc EU", "Có"));
+                stats.Add(new InfoStat("Nước thành viên", DataStore.CountryByIso[disp.eu_territory_of].DisplayName));
+            }
+            else if (view.id == "L4" || disp.eu_member == 1)
             {
                 stats.Add(new InfoStat("Thành viên EU", disp.eu_member == 1 ? "Có" : "Không"));
                 if (disp.eu_member == 1)
@@ -176,9 +184,14 @@ namespace ARGlobe
             }
 
             _view.SetHighlight(raw.id);
-            ui.ShowInfo(new CardData { title = disp.DisplayName, subtitle = DataStore.RegionName(disp.region_sgk), stats = stats });
+            bool split = DataStore.SplitByContinent(raw.id);
+            string subtitle = split ? "Âu – Á · Số liệu cả nước" : DataStore.RegionName(disp.region_sgk);
+            ui.ShowInfo(new CardData { title = disp.DisplayName, subtitle = subtitle, stats = stats });
             CacheFootprints();
-            Focus(_countryFootprints?[raw.id], direction, direction, country: true);
+            var footprint = CountryPoints(raw.id, view);
+            // National anchors for Russia and Turkey lie outside the European frame.
+            if (split && view.ClipMapId > 0 && footprint?.Count > 0) direction = Vector3.zero;
+            Focus(footprint, direction, direction, country: true);
         }
 
         void ShowAsiaRegion(string value, Vector3 direction)
@@ -196,7 +209,8 @@ namespace ARGlobe
             {
                 var display = DataStore.Resolve(country);
                 if (display.asia_region != value) continue;
-                if (_countryFootprints?[country.id] is List<Vector3> points) footprint.AddRange(points);
+                var points = CountryPoints(country.id, layerManager.CurrentView);
+                if (points != null) footprint.AddRange(points);
                 if (seen.Add(display.iso3)) names.Add(display.DisplayName);
             }
 
@@ -262,6 +276,14 @@ namespace ARGlobe
             return new Vector2Int(pixel.r, pixel.g);
         }
 
+        List<Vector3> CountryPoints(int country, ObservationView view)
+        {
+            if (view.ClipMapId <= 0 || !DataStore.SplitByContinent(country))
+                return _countryFootprints?[country];
+            _parts.TryGetValue((country, view.ClipMapId), out var points);
+            return points;
+        }
+
         void CacheFootprints()
         {
             if (idTexture == null || _countryFootprints != null) return;
@@ -291,7 +313,26 @@ namespace ARGlobe
                 if (id.r == 0 && id.g == 0) continue;
                 Vector3 point = _view.MapDirection((x + 0.5f) / width, (y + 0.5f) / height);
                 if (id.r > 0) (_countryFootprints[id.r] ??= new List<Vector3>()).Add(point);
+                if (DataStore.SplitByContinent(id.r))
+                {
+                    var key = ((int)id.r, (int)id.g);
+                    if (!_parts.TryGetValue(key, out var part)) _parts[key] = part = new List<Vector3>();
+                    part.Add(point);
+                }
                 if (id.g > 0) (_regionFootprints[id.g] ??= new List<Vector3>()).Add(point);
+            }
+
+            // Saint-Martin occupies one texel just north of Sint Maarten, between grid samples.
+            var island = DataStore.CountryByIso["MAF"];
+            if (_countryFootprints[island.id] == null)
+            {
+                int cx = (int)((island.lon_anchor + 180f) / 360f * width);
+                int cy = (int)((island.lat_anchor + 90f) / 180f * height);
+                for (int y = cy - 2; y <= cy + 2; y++)
+                for (int x = cx - 2; x <= cx + 2; x++)
+                    if (ReadId(x, y).r == island.id)
+                        (_countryFootprints[island.id] ??= new List<Vector3>()).Add(
+                            _view.MapDirection((x + 0.5f) / width, (y + 0.5f) / height));
             }
 
             if (DataStore.CountryByIso.TryGetValue(DataStore.VietnamIsoCode, out var vietnam))

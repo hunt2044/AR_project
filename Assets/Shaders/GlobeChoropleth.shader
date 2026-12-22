@@ -32,6 +32,7 @@ Shader "ARGlobe/Choropleth"
             float _BorderWidth;
             float _Highlight;
             float _ContinentsOn;
+            float4 _ContinentClip; // two country IDs, allowed continent ID (negative disables clipping)
 
             struct v2f
             {
@@ -95,6 +96,10 @@ Shader "ARGlobe/Choropleth"
                 float3 ids = tex2D(_IdTex, i.uv).rgb;
                 float id = mapId(ids.rg);
                 fixed4 pal = tex2D(_Palette, float2((id + 0.5) / 256.0, 0.5));
+                // Keep the country ID for borders and the base texture outside Asia.
+                if (_ContinentClip.z > 0 && (id == _ContinentClip.x || id == _ContinentClip.y)
+                    && floor(ids.g * 255.0 + 0.5) != _ContinentClip.z)
+                    pal.a = 0;
                 fixed3 land = pal.a > 0.5 ? pal.rgb : tex2D(_BaseTex, i.uv).rgb;
                 fixed3 col = id == 0 ? _OceanColor.rgb : land;
 

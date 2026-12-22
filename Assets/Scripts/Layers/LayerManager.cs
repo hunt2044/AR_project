@@ -91,7 +91,7 @@ namespace ARGlobe
             _legendRegion = null;
             _legendCountdown = 0f;
             _legend = new CardData { title = next.label, items = new() };
-            view.BeginPalette(fill?.type == "region");
+            view.BeginPalette(fill?.type == "region", next.ClipMapId);
             if (next.fill == CityTint)
             {
                 foreach (var country in DataStore.Countries)
@@ -176,7 +176,7 @@ namespace ARGlobe
             foreach (var country in DataStore.Countries)
             {
                 var display = DataStore.Resolve(country);
-                if (!next.ContainsDisplay(display) && !(layer.id == "L4" && display.eu_member == 1)) continue;
+                if (!next.ContainsDisplay(display)) continue;
                 int index = LegendIndex(layer, display);
                 if (index < 0) hasMissing = true;
                 view.SetMapColor(country.id, index < 0 ? missing : items[index].color);
@@ -202,7 +202,7 @@ namespace ARGlobe
             {
                 string value = layer.field switch
                 {
-                    "eu_member" => country.eu_member.ToString(),
+                    "eu_member" => country.InEuropeanUnion ? "1" : "0",
                     "asia_region" => country.asia_region,
                     _ => null
                 };
